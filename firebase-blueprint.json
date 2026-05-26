@@ -1,0 +1,166 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "User profile and permissions",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "avatar": { "type": "string" },
+        "phone": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "regional_coordinator", "mission_coordinator", "sector_coordinator", "user"] },
+        "regional_id": { "type": "string" },
+        "mission_id": { "type": "string" },
+        "sector_id": { "type": "string" },
+        "mission_name": { "type": "string" },
+        "is_mission_responsible": { "type": "boolean" }
+      },
+      "required": ["name", "email", "role"]
+    },
+    "Mission": {
+      "title": "Mission",
+      "description": "A mission unit",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "location": { "type": "string" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "regional_id": { "type": "string" }
+      },
+      "required": ["name"]
+    },
+    "Regional": {
+      "title": "Regional",
+      "description": "A regional group of missions",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" }
+      },
+      "required": ["name"]
+    },
+    "Sector": {
+      "title": "Sector",
+      "description": "A sector within a mission",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" }
+      },
+      "required": ["name"]
+    },
+    "Year": {
+      "title": "Year",
+      "description": "A planning year",
+      "type": "object",
+      "properties": {
+        "year": { "type": "integer" }
+      },
+      "required": ["year"]
+    },
+    "Goal": {
+      "title": "Goal",
+      "description": "A strategic goal",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "base_value": { "type": "string" },
+        "target_value": { "type": "string" },
+        "responsible_id": { "type": "string" },
+        "responsible_name": { "type": "string" },
+        "mission_id": { "type": "string" },
+        "year_id": { "type": "string" }
+      },
+      "required": ["title", "mission_id", "year_id"]
+    },
+    "Action": {
+      "title": "Action",
+      "description": "A strategic action",
+      "type": "object",
+      "properties": {
+        "sector_id": { "type": "string" },
+        "year_id": { "type": "string" },
+        "goal_id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "due_date": { "type": "string", "format": "date" },
+        "responsible_id": { "type": "string" },
+        "responsible_name": { "type": "string" },
+        "status": { "type": "string", "enum": ["realizado", "em andamento", "a realizar", "cancelado"] },
+        "cost": { "type": "number" },
+        "mission_id": { "type": "string" }
+      },
+      "required": ["title", "sector_id", "year_id", "goal_id", "mission_id"]
+    },
+    "Task": {
+      "title": "Task",
+      "description": "A task within an action",
+      "type": "object",
+      "properties": {
+        "action_id": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "start_date": { "type": "string", "format": "date" },
+        "end_date": { "type": "string", "format": "date" },
+        "due_date": { "type": "string", "format": "date" },
+        "responsible_id": { "type": "string" },
+        "responsible_name": { "type": "string" },
+        "status": { "type": "string", "enum": ["realizado", "em andamento", "a realizar", "cancelado"] },
+        "cost": { "type": "number" }
+      },
+      "required": ["title", "action_id"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "User notification",
+      "type": "object",
+      "properties": {
+        "user_id": { "type": "string" },
+        "message": { "type": "string" },
+        "read": { "type": "boolean" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["user_id", "message", "read", "created_at"]
+    },
+    "TaskTemplate": {
+      "title": "Task Template",
+      "description": "A template for common tasks",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" }
+      },
+      "required": ["title"]
+    },
+    "AccessCode": {
+      "title": "Access Code",
+      "description": "Code to join with specific role/mission",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "role": { "type": "string", "enum": ["admin", "regional_coordinator", "mission_coordinator", "sector_coordinator", "user"] },
+        "regional_id": { "type": "string" },
+        "mission_id": { "type": "string" },
+        "sector_id": { "type": "string" },
+        "max_uses": { "type": "integer" },
+        "current_uses": { "type": "integer" },
+        "created_at": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "role", "max_uses", "current_uses", "created_at"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "User", "description": "User profiles" },
+    "/missions/{missionId}": { "schema": "Mission", "description": "Missions" },
+    "/regionals/{regionalId}": { "schema": "Regional", "description": "Regionals" },
+    "/sectors/{sectorId}": { "schema": "Sector", "description": "Sectors" },
+    "/years/{yearId}": { "schema": "Year", "description": "Years" },
+    "/goals/{goalId}": { "schema": "Goal", "description": "Goals" },
+    "/actions/{actionId}": { "schema": "Action", "description": "Actions" },
+    "/tasks/{taskId}": { "schema": "Task", "description": "Tasks" },
+    "/notifications/{notificationId}": { "schema": "Notification", "description": "Notifications" },
+    "/task_templates/{templateId}": { "schema": "TaskTemplate", "description": "Task templates" },
+    "/access_codes/{codeId}": { "schema": "AccessCode", "description": "Access codes for registration" }
+  }
+}
