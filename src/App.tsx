@@ -3153,6 +3153,39 @@ export default function App() {
                   {loading ? 'Processando...' : (isSignUpMode ? 'Criar Minha Conta' : 'Entrar no Sistema')}
                 </button>
               </form>
+
+              <div className="relative flex py-3 items-center">
+                <div className="flex-grow border-t border-slate-100"></div>
+                <span className="flex-shrink mx-4 text-slate-400 text-[10px] font-bold uppercase tracking-wider">ou</span>
+                <div className="flex-grow border-t border-slate-100"></div>
+              </div>
+
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleGoogleLogin}
+                className="w-full flex items-center justify-center bg-white border border-slate-200 text-slate-700 py-4 rounded-2xl font-bold hover:bg-slate-50 hover:border-slate-300 transition-all shadow-sm active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <svg className="w-5 h-5 mr-3 shrink-0" viewBox="0 0 24 24">
+                  <path
+                    fill="#EA4335"
+                    d="M12 5.04c1.61 0 3.06.56 4.19 1.64l3.13-3.13C17.43 1.84 14.94 1 12 1 7.35 1 3.4 3.67 1.51 7.57l3.71 2.87C6.1 7.52 8.81 5.04 12 5.04z"
+                  />
+                  <path
+                    fill="#4285F4"
+                    d="M23.49 12.27c0-.81-.07-1.59-.2-2.36H12v4.51h6.43c-.28 1.47-1.11 2.72-2.36 3.56l3.66 2.84c2.14-1.98 3.39-4.89 3.39-8.55z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.22 14.56c-.24-.72-.38-1.5-.38-2.31s.14-1.59.38-2.31L1.51 7.07C.54 9.01 0 11.19 0 13.5s.54 4.49 1.51 6.43l3.71-2.87z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 23c3.24 0 5.97-1.07 7.96-2.92l-3.66-2.84c-1.01.67-2.3 1.08-4.3 1.08-3.19 0-5.9-2.48-6.86-5.41L1.44 15.78C3.33 19.68 7.28 23 12 23z"
+                  />
+                </svg>
+                {isSignUpMode ? 'Cadastrar com Google' : 'Entrar com Google'}
+              </button>
             </>
           )}
 
