@@ -595,26 +595,79 @@ export default function App() {
         });
       }
 
-      // Detecção manual de tokens na URL (Redirect do Google)
-      // Essencial quando o onAuthStateChange demora
-      const hash = window.location.hash || '';
-      if (hash.includes('access_token=') && hash.includes('refresh_token=')) {
-        addToLog('🔑 Token de acesso detectado na URL. Sincronizando agora...');
+      // Detecção manual de tokens na URL (Redirect do Google ou SSO do Portal Shalom)
+      // Essencial quando o onAuthStateChange demora ou para SSO direto
+      let access_token: string | null = null;
+      let refresh_token: string | null = null;
+
+      try {
+        const urlObj = new URL(window.location.href);
+        // 1. Tentar ler da query string (search)
+        access_token = urlObj.searchParams.get('access_token');
+        refresh_token = urlObj.searchParams.get('refresh_token');
+
+        // 2. Tentar ler do hash (alguns clientes mandam no hash)
+        if (!access_token || !refresh_token) {
+          const hashStr = urlObj.hash.startsWith('#') ? urlObj.hash.substring(1) : urlObj.hash;
+          // Pode conter parâmetros após um path, ex: #/route?access_token=XXX
+          const hashParams = new URLSearchParams(hashStr.includes('?') ? hashStr.split('?')[1] : hashStr);
+          access_token = hashParams.get('access_token') || access_token;
+          refresh_token = hashParams.get('refresh_token') || refresh_token;
+        }
+      } catch (e) {
+        addToLog('Erro ao analisar URL de SSO.');
+      }
+
+      if (access_token && refresh_token) {
+        addToLog('🔑 Token de SSO/Acesso detectado na URL. Sincronizando sessão...');
         try {
-          const params = new URLSearchParams(hash.substring(1));
-          const access_token = params.get('access_token');
-          const refresh_token = params.get('refresh_token');
-          if (access_token && refresh_token) {
-            const { data, error } = await supabase.auth.setSession({ access_token, refresh_token });
-            if (!error && data.session) {
-              const email = data.session.user.email?.toLowerCase().trim();
-              addToLog(`✅ Sessão restaurada via URL: ${email}`);
-              setUserEmail(email || null);
-              window.location.hash = ''; // Limpa a URL
+          const { data, error } = await supabase.auth.setSession({ access_token, refresh_token });
+          if (!error && data.session) {
+            const email = data.session.user.email?.toLowerCase().trim();
+            addToLog(`✅ Sessão SSO ativa via URL: ${email}`);
+            setUserEmail(email || null);
+            
+            // Limpa a URL usando history.replaceState para remover os tokens sem recarregar
+            try {
+              const cleanUrl = new URL(window.location.href);
+              cleanUrl.searchParams.delete('access_token');
+              cleanUrl.searchParams.delete('refresh_token');
+              
+              if (cleanUrl.hash) {
+                const hashStr = cleanUrl.hash.startsWith('#') ? cleanUrl.hash.substring(1) : cleanUrl.hash;
+                if (hashStr.includes('access_token=') || hashStr.includes('refresh_token=')) {
+                  if (hashStr.includes('?')) {
+                    const [path, query] = hashStr.split('?');
+                    const hashParams = new URLSearchParams(query);
+                    hashParams.delete('access_token');
+                    hashParams.delete('refresh_token');
+                    const newQuery = hashParams.toString();
+                    cleanUrl.hash = newQuery ? `${path}?${newQuery}` : path;
+                  } else {
+                    const hashParams = new URLSearchParams(hashStr);
+                    hashParams.delete('access_token');
+                    hashParams.delete('refresh_token');
+                    const newHash = hashParams.toString();
+                    cleanUrl.hash = newHash ? `#${newHash}` : '';
+                  }
+                }
+              }
+              
+              let newUrlString = cleanUrl.toString();
+              if (newUrlString.endsWith('#')) {
+                newUrlString = newUrlString.slice(0, -1);
+              }
+              window.history.replaceState(window.history.state, '', newUrlString);
+              addToLog('🧹 Parâmetros de token de SSO limpos da URL.');
+            } catch (cleanupErr) {
+              console.error('Erro ao limpar URL:', cleanupErr);
+              window.location.hash = '';
             }
+          } else {
+            addToLog(`❌ Falha ao autenticar sessão SSO: ${error?.message || 'Erro desconhecido'}`);
           }
         } catch (e) {
-          addToLog('Erro ao processar tokens da URL.');
+          addToLog(`Erro de exceção na autenticação do token: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
 

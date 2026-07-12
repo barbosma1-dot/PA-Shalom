@@ -25,6 +25,11 @@
     "noEmit": true
   },
   "exclude": [
-    "functions"
+    "functions",
+    "test-bundle.js",
+    "run-browser-test.js",
+    "run-simple-test.js",
+    "run-jsdom-bundle.js",
+    "dist"
   ]
 }
