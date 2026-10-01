@@ -59,6 +59,7 @@ import {
   Tooltip as RechartsTooltip 
 } from 'recharts';
 import { supabase } from './lib/supabase';
+import { BrandMark, BrandLogo } from './brand';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 
 // import { api } from './services/api';
@@ -390,6 +391,7 @@ export default function App() {
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [isAddingUser, setIsAddingUser] = useState(false);
+  const [wopPrefill, setWopPrefill] = useState<{ name: string; email: string; mission_id: string | null } | null>(null);
   const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [passwordModalTargetUser, setPasswordModalTargetUser] = useState<User | null>(null);
   const [newPasswordValue, setNewPasswordValue] = useState("");
@@ -451,7 +453,7 @@ export default function App() {
     if (permission === 'granted') {
       new Notification('PA Shalom', {
         body: 'Notificações ativadas com sucesso!',
-        icon: 'https://picsum.photos/seed/pashalom/192/192'
+        icon: '/icons/icon-192.png'
       });
     }
   };
@@ -940,6 +942,10 @@ export default function App() {
       setUserAvatarPreview(editingUser.avatar || null);
     }
   }, [isAddingUser, editingUser]);
+
+  useEffect(() => {
+    if (!isAddingUser) setWopPrefill(null);
+  }, [isAddingUser]);
 
   useEffect(() => {
     // Lógica refinada para o POPUP: Enviar a sessão completa para o pai
@@ -2998,14 +3004,12 @@ export default function App() {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           className="bg-white/80 backdrop-blur-2xl p-10 md:p-12 rounded-[3rem] shadow-2xl w-full max-w-md border border-white relative z-10"
         >
-          <div className="flex justify-center mb-10">
-            <div className="bg-brand-600 p-5 rounded-[1.5rem] shadow-2xl shadow-brand-200 rotate-6 hover:rotate-0 transition-transform duration-500">
-              <Target className="text-white w-10 h-10" />
-            </div>
+          <div className="flex justify-center mb-6">
+            <BrandLogo size={176} />
           </div>
           
           <div className="text-center mb-10">
-            <h1 className="text-4xl font-display font-black text-slate-900 tracking-tight mb-2">PA Shalom</h1>
+            <h1 className="sr-only">PA Shalom</h1>
             <p className="text-slate-500 font-medium">Planejamento Estratégico 2026</p>
           </div>
 
@@ -3274,24 +3278,20 @@ export default function App() {
           <motion.aside 
             initial={false}
             animate={{ width: isSidebarCollapsed ? 100 : 280 }}
-            className="hidden lg:flex flex-col bg-white border-r border-slate-100 shadow-2xl shadow-slate-200/50 z-50 relative overflow-hidden"
+            className="hidden lg:flex flex-col bg-brand-950 border-r border-brand-900 shadow-2xl shadow-brand-950/40 z-50 relative overflow-hidden"
           >
-            <div className="absolute top-0 right-0 w-32 h-32 bg-brand-50/50 rounded-full blur-3xl -mr-16 -mt-16" />
-            <div className="absolute bottom-0 left-0 w-32 h-32 bg-brand-50/50 rounded-full blur-3xl -ml-16 -mb-16" />
+            <div className="absolute top-0 right-0 w-32 h-32 bg-brand-400/10 rounded-full blur-3xl -mr-16 -mt-16" />
+            <div className="absolute bottom-0 left-0 w-32 h-32 bg-brand-400/10 rounded-full blur-3xl -ml-16 -mb-16" />
         
         <div className={`p-8 mb-4 relative z-10 ${isSidebarCollapsed ? 'flex justify-center' : ''}`}>
           {isSidebarCollapsed ? (
-            <div className="w-12 h-12 bg-gradient-to-br from-brand-600 to-brand-700 rounded-2xl flex items-center justify-center text-white shadow-lg shadow-brand-200 rotate-3 hover:rotate-0 transition-transform cursor-pointer" onClick={() => setIsSidebarCollapsed(false)}>
-              <span className="text-xl font-black tracking-tighter">PS</span>
-            </div>
+            <BrandMark size={48} className="cursor-pointer" onClick={() => setIsSidebarCollapsed(false)} />
           ) : (
             <div className="flex items-center gap-3">
-              <div className="w-10 h-10 bg-gradient-to-br from-brand-600 to-brand-700 rounded-xl flex items-center justify-center text-white shadow-lg shadow-brand-200 rotate-3">
-                <span className="text-lg font-black tracking-tighter">PS</span>
-              </div>
+              <BrandMark size={44} />
               <div>
-                <h1 className="text-xl font-display font-black text-slate-900 tracking-tight leading-none">PA SHALOM</h1>
-                <p className="text-[9px] text-brand-500 font-bold uppercase tracking-widest mt-1">Planejamento Estratégico</p>
+                <h1 className="text-xl font-display font-black text-white tracking-tight leading-none">PA SHALOM</h1>
+                <p className="text-[9px] text-brand-300 font-bold uppercase tracking-widest mt-1">Planejamento Estratégico</p>
               </div>
             </div>
           )}
@@ -3360,7 +3360,7 @@ export default function App() {
             />
           </nav>
 
-        <div className="p-6 border-t border-slate-50 space-y-3 relative z-10">
+        <div className="p-6 border-t border-white/10 space-y-3 relative z-10">
           {isPrimaryAdmin && (
             <button 
               onClick={() => {
@@ -3368,7 +3368,7 @@ export default function App() {
                   resetDatabase();
                 }
               }}
-              className={`w-full flex items-center gap-3 p-3 rounded-2xl text-sm font-bold text-rose-600 hover:bg-rose-50 transition-all active:scale-95 ${isSidebarCollapsed ? 'justify-center' : ''}`}
+              className={`w-full flex items-center gap-3 p-3 rounded-2xl text-sm font-bold text-rose-300 hover:bg-white/10 transition-all active:scale-95 ${isSidebarCollapsed ? 'justify-center' : ''}`}
               title="Limpar Sistema"
             >
               <Trash2 className="w-5 h-5" />
@@ -3377,14 +3377,14 @@ export default function App() {
           )}
           <button 
             onClick={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-            className="w-full flex items-center justify-center p-3 rounded-2xl text-slate-400 hover:bg-slate-50 hover:text-brand-600 transition-all active:scale-95 group"
+            className="w-full flex items-center justify-center p-3 rounded-2xl text-brand-300 hover:bg-white/10 hover:text-white transition-all active:scale-95 group"
             title={isSidebarCollapsed ? "Expandir Menu" : "Recolher Menu"}
           >
             {isSidebarCollapsed ? <ChevronRight className="w-5 h-5 group-hover:translate-x-0.5 transition-transform" /> : <div className="flex items-center gap-2"><ArrowLeft className="w-4 h-4" /> <span className="text-xs font-bold">Recolher Menu</span></div>}
           </button>
           <button 
             onClick={handleLogout}
-            className={`w-full flex items-center gap-3 p-3 rounded-2xl text-sm font-bold text-rose-500 hover:bg-rose-50 transition-all active:scale-95 ${isSidebarCollapsed ? 'justify-center' : ''}`}
+            className={`w-full flex items-center gap-3 p-3 rounded-2xl text-sm font-bold text-rose-300 hover:bg-white/10 transition-all active:scale-95 ${isSidebarCollapsed ? 'justify-center' : ''}`}
           >
             <LogOut className="w-5 h-5" />
             {!isSidebarCollapsed && <span>Sair do Sistema</span>}
@@ -3401,21 +3401,24 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setIsSidebarOpen(false)}
-              className="fixed inset-0 bg-blue-900/40 backdrop-blur-sm z-[60] lg:hidden"
+              className="fixed inset-0 bg-brand-950/60 backdrop-blur-sm z-[60] lg:hidden"
             />
             <motion.div
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
               transition={{ type: 'spring', damping: 25, stiffness: 200 }}
-              className="fixed left-0 top-0 bottom-0 w-72 bg-white shadow-2xl z-[70] p-6 flex flex-col lg:hidden"
+              className="fixed left-0 top-0 bottom-0 w-72 bg-brand-950 shadow-2xl z-[70] p-6 flex flex-col lg:hidden"
             >
               <div className="flex items-center justify-between mb-8">
-                <div>
-                  <h1 className="text-xl font-black text-blue-900 tracking-tighter leading-none">PA SHALOM</h1>
-                  <p className="text-[9px] text-blue-400 font-bold uppercase tracking-widest mt-1">Planejamento Estratégico</p>
+                <div className="flex items-center gap-3">
+                  <BrandMark size={40} />
+                  <div>
+                    <h1 className="text-xl font-black text-white tracking-tighter leading-none">PA SHALOM</h1>
+                    <p className="text-[9px] text-brand-300 font-bold uppercase tracking-widest mt-1">Planejamento Estratégico</p>
+                  </div>
                 </div>
-                <button onClick={() => setIsSidebarOpen(false)} className="p-2 hover:bg-blue-50 rounded-xl text-blue-400">
+                <button onClick={() => setIsSidebarOpen(false)} className="p-2 hover:bg-white/10 rounded-xl text-brand-300">
                   <X className="w-6 h-6" />
                 </button>
               </div>
@@ -3475,10 +3478,10 @@ export default function App() {
             )}
           </nav>
 
-              <div className="pt-6 border-t border-blue-50">
+              <div className="pt-6 border-t border-white/10">
                 <button 
                   onClick={handleLogout}
-                  className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold text-red-500 hover:bg-red-50 transition-all"
+                  className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold text-rose-300 hover:bg-white/10 transition-all"
                 >
                   <Lock className="w-5 h-5" />
                   Sair
@@ -3500,9 +3503,7 @@ export default function App() {
                 <Menu className="w-6 h-6" />
               </button>
               <div className="flex items-center gap-4">
-                <div className="bg-brand-600 p-2.5 rounded-2xl shadow-lg shadow-brand-200 lg:hidden rotate-3">
-                  <Target className="text-white w-5 h-5" />
-                </div>
+                <BrandMark size={40} className="lg:hidden" />
                 <div>
                   <h2 className="text-xl font-display font-bold text-slate-900 tracking-tight">
                     {currentView === 'kanban' ? 'Quadro Kanban' : 
@@ -3775,6 +3776,11 @@ export default function App() {
                 years={years}
                 accessCodes={accessCodes}
                 onAddUser={() => setIsAddingUser(true)} 
+                onCreateFromWop={(m) => {
+                  setWopPrefill({ name: m.name, email: m.email, mission_id: m.pa_mission_id });
+                  setModalUserRole('user');
+                  setIsAddingUser(true);
+                }}
                 onEditUser={(user) => {
                   setEditingUser(user);
                   setModalUserRole(user.role || 'user');
@@ -5307,12 +5313,12 @@ export default function App() {
                 <input type="hidden" name="avatar" />
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-blue-400 uppercase ml-1">Nome Completo</label>
-                  <input name="name" required className="w-full px-4 py-2 rounded-xl border border-blue-100" placeholder="Ex: João Silva" />
+                  <input name="name" required defaultValue={wopPrefill?.name || ''} className="w-full px-4 py-2 rounded-xl border border-blue-100" placeholder="Ex: João Silva" />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold text-blue-400 uppercase ml-1">E-mail</label>
-                    <input name="email" type="email" required className="w-full px-4 py-2 rounded-xl border border-blue-100" placeholder="exemplo@gmail.com" />
+                    <input name="email" type="email" required defaultValue={wopPrefill?.email || ''} className="w-full px-4 py-2 rounded-xl border border-blue-100" placeholder="exemplo@gmail.com" />
                   </div>
                   <div className="space-y-1">
                     <label className="text-[10px] font-bold text-blue-400 uppercase ml-1">Telefone</label>
@@ -5353,7 +5359,7 @@ export default function App() {
                   {(modalUserRole === 'mission_coordinator' || modalUserRole === 'user') && (
                     <div className="space-y-1">
                       <label className="text-[10px] font-bold text-blue-400 uppercase ml-1">Missão / Cidade</label>
-                      <select name="mission_id" defaultValue={selectedMission || ''} required className="w-full px-4 py-2 rounded-xl border border-blue-100">
+                      <select name="mission_id" defaultValue={wopPrefill?.mission_id || selectedMission || ''} required className="w-full px-4 py-2 rounded-xl border border-blue-100">
                         <option value="">Selecione...</option>
                         {missions.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
                       </select>
@@ -6367,9 +6373,11 @@ function AdminView({
   onCleanupDuplicates,
   isPrimaryAdmin,
   isAdmin,
-  currentUser
+  currentUser,
+  onCreateFromWop
 }: { 
   users: User[], missions: Mission[], regionals: Regional[], actions: Action[], sectors: Sector[], years: Year[], accessCodes: AccessCode[],
+  onCreateFromWop: (m: WopMember) => void,
   onAddUser: () => void, onEditUser: (user: User) => void, onDeleteUser: (id: string) => void, onChangePassword: (user: User) => void,
   onAddSector: () => void, onEditSector: (sector: Sector) => void, onDeleteSector: (id: string) => void,
   onAddYear: () => void, onEditYear: (year: Year) => void, onDeleteYear: (id: string) => void,
@@ -6385,7 +6393,7 @@ function AdminView({
   currentUser: User | null
 }) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [activeTab, setActiveTab] = useState<'users' | 'missions' | 'regionals' | 'sectors' | 'years' | 'codes'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'missions' | 'regionals' | 'sectors' | 'years' | 'codes' | 'wop'>('users');
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
   const [isSubmittingCode, setIsSubmittingCode] = useState(false);
   const [codeRole, setCodeRole] = useState<User['role']>('user');
@@ -6440,7 +6448,8 @@ function AdminView({
           { id: 'missions', label: 'Missões', icon: <MapPin className="w-4 h-4" />, show: isAdmin || isPrimaryAdmin || isRegionalCoordinator },
           { id: 'sectors', label: 'Setores', icon: <Layout className="w-4 h-4" />, show: isAdmin || isPrimaryAdmin || isRegionalCoordinator || isMissionCoordinator },
           { id: 'years', label: 'Anos', icon: <Calendar className="w-4 h-4" />, show: isAdmin || isPrimaryAdmin },
-          { id: 'codes', label: 'Códigos', icon: <ShieldCheck className="w-4 h-4" />, show: isAdmin || isPrimaryAdmin || isRegionalCoordinator }
+          { id: 'codes', label: 'Códigos', icon: <ShieldCheck className="w-4 h-4" />, show: isAdmin || isPrimaryAdmin || isRegionalCoordinator },
+          { id: 'wop', label: 'Wop Sh', icon: <Globe className="w-4 h-4" />, show: isAdmin || isPrimaryAdmin || isRegionalCoordinator || isMissionCoordinator }
         ].filter(t => t.show).map(tab => (
           <button
             key={tab.id}
@@ -6588,6 +6597,10 @@ function AdminView({
           </div>
         )}
 
+        {activeTab === 'wop' && (
+          <WopMembersPanel onCreate={onCreateFromWop} />
+        )}
+
         {activeTab === 'codes' && (
           <div className="space-y-6">
             <div className="flex items-center justify-between">
@@ -6672,19 +6685,19 @@ function SidebarLink({ icon, label, active, onClick, collapsed = false }: { icon
       onClick={onClick}
       className={`w-full flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold transition-all relative group ${
         active 
-          ? 'bg-brand-600 text-white shadow-lg shadow-brand-200' 
-          : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+          ? 'bg-brand-400 text-brand-950 shadow-lg shadow-black/20' 
+          : 'text-brand-100 hover:bg-white/10 hover:text-white'
       } ${collapsed ? 'justify-center px-0' : ''}`}
       title={collapsed ? label : ''}
     >
-      <div className={`flex-shrink-0 transition-transform group-hover:scale-110 ${active ? 'text-white' : 'text-slate-400 group-hover:text-brand-500'}`}>
+      <div className={`flex-shrink-0 transition-transform group-hover:scale-110 ${active ? 'text-brand-950' : 'text-brand-300 group-hover:text-white'}`}>
         {icon}
       </div>
       {!collapsed && <span className="truncate">{label}</span>}
       {active && !collapsed && (
         <motion.div 
           layoutId="active-pill"
-          className="absolute right-2 w-1.5 h-1.5 rounded-full bg-white/40"
+          className="absolute right-2 w-1.5 h-1.5 rounded-full bg-brand-950/40"
         />
       )}
     </button>
@@ -8440,6 +8453,182 @@ function DailyTasksView({
 }
 
 // ===== Tarefa 06 — Dashboard: rotina da coordenação e do membro =====
+// ===== Integração Wop (Tarefa 08) — somente leitura, via servidor =====
+type WopMember = {
+  wop_id: string;
+  name: string;
+  email: string;
+  wop_role: string | null;
+  mission_name: string | null;
+  pa_mission_id: string | null;
+  already_in_pa: boolean;
+};
+
+type WopMissionIndicator = {
+  mission_name: string;
+  pa_mission_id: string | null;
+  members_total: number;
+  members_active: number;
+  by_status: Record<string, number>;
+  meetings: number;
+  attendance_rate: number | null;
+  window_days: number;
+};
+
+async function fetchWop(resource: 'members' | 'indicators'): Promise<{ ok: true; data: any } | { ok: false; status: number; error: string }> {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    const res = await fetch(`/api/integrations/wop/${resource}`, {
+      headers: { Authorization: `Bearer ${session?.access_token}` }
+    });
+    const body = await res.json().catch(() => ({} as any));
+    if (!res.ok) return { ok: false, status: res.status, error: body?.error || 'Falha ao consultar o Wop.' };
+    return { ok: true, data: body };
+  } catch {
+    return { ok: false, status: 0, error: 'Sem conexão com o servidor.' };
+  }
+}
+
+function WopIndicatorsCard() {
+  const [loading, setLoading] = useState(true);
+  const [hidden, setHidden] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [rows, setRows] = useState<WopMissionIndicator[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    fetchWop('indicators').then(r => {
+      if (!alive) return;
+      if (r.ok) setRows(Array.isArray(r.data?.missions) ? r.data.missions : []);
+      else if (r.status === 403 || r.status === 503) setHidden(true);
+      else setError(r.error);
+      setLoading(false);
+    });
+    return () => { alive = false; };
+  }, []);
+
+  if (hidden) return null;
+
+  const days = rows[0]?.window_days || 30;
+  const totalActive = rows.reduce((n, r) => n + r.members_active, 0);
+  const totalMeetings = rows.reduce((n, r) => n + r.meetings, 0);
+
+  return (
+    <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Wop Sh</h3>
+          <p className="text-[11px] text-slate-400 font-bold">Membros e presença nos últimos {days} dias</p>
+        </div>
+        {!loading && !error && rows.length > 0 && (
+          <div className="text-right text-[11px] font-bold text-slate-500">
+            <div>{totalActive} membros ativos</div>
+            <div>{totalMeetings} reuniões</div>
+          </div>
+        )}
+      </div>
+      {loading && <p className="text-xs text-slate-400 font-bold">Carregando indicadores do Wop…</p>}
+      {error && <p className="text-xs text-amber-600 font-bold">{error}</p>}
+      {!loading && !error && rows.length === 0 && (
+        <p className="text-xs text-slate-400 font-bold">Nenhuma missão do Wop corresponde às suas missões no PA (o vínculo é pelo nome da missão).</p>
+      )}
+      {rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="text-[10px] uppercase tracking-widest text-slate-400">
+                <th className="py-2 pr-4 font-black">Missão</th>
+                <th className="py-2 pr-4 font-black text-right">Ativos / Total</th>
+                <th className="py-2 pr-4 font-black text-right">Reuniões</th>
+                <th className="py-2 font-black text-right">Presença média</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.mission_name} className="border-t border-slate-50">
+                  <td className="py-2 pr-4 font-bold text-slate-700">
+                    {r.mission_name}
+                    {!r.pa_mission_id && <span className="ml-2 text-[9px] font-black uppercase text-amber-600">sem missão no PA</span>}
+                  </td>
+                  <td className="py-2 pr-4 text-right font-bold text-slate-600">{r.members_active} / {r.members_total}</td>
+                  <td className="py-2 pr-4 text-right font-bold text-slate-600">{r.meetings}</td>
+                  <td className="py-2 text-right font-black text-brand-600">
+                    {r.attendance_rate == null ? '—' : `${Math.round(r.attendance_rate * 100)}%`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function WopMembersPanel({ onCreate }: { onCreate: (m: WopMember) => void }) {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [members, setMembers] = useState<WopMember[]>([]);
+  const [term, setTerm] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    fetchWop('members').then(r => {
+      if (!alive) return;
+      if (r.ok) setMembers(Array.isArray(r.data?.members) ? r.data.members : []);
+      else if (r.status === 503) setError('A integração com o Wop ainda não está configurada neste ambiente.');
+      else setError(r.error);
+      setLoading(false);
+    });
+    return () => { alive = false; };
+  }, []);
+
+  const q = term.trim().toLowerCase();
+  const list = members.filter(m =>
+    !q || m.name.toLowerCase().includes(q) || m.email.includes(q) || (m.mission_name || '').toLowerCase().includes(q)
+  );
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h3 className="text-xl font-display font-black text-slate-800">Contas do Wop Sh</h3>
+        <p className="text-xs text-slate-400 font-bold mt-1">Quem já tem conta no Wop pode ser cadastrado no PA com nome, e-mail e missão preenchidos. A senha é definida por você.</p>
+      </div>
+      <input
+        value={term}
+        onChange={e => setTerm(e.target.value)}
+        placeholder="Buscar por nome, e-mail ou missão"
+        className="w-full px-4 py-3 bg-white border border-slate-200 rounded-2xl text-sm outline-none focus:ring-2 focus:ring-brand-500"
+      />
+      {loading && <p className="text-sm text-slate-400 font-bold">Carregando contas do Wop…</p>}
+      {error && <p className="text-sm text-amber-600 font-bold">{error}</p>}
+      {!loading && !error && list.length === 0 && (
+        <p className="text-sm text-slate-400 font-bold">Nenhuma conta do Wop encontrada no seu escopo.</p>
+      )}
+      <div className="grid gap-3">
+        {list.map(m => (
+          <div key={m.wop_id} className="flex items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-100 shadow-sm">
+            <div className="min-w-0">
+              <p className="font-bold text-slate-800 truncate">{m.name}</p>
+              <p className="text-xs text-slate-400 font-bold truncate">{m.email}{m.mission_name ? ` · ${m.mission_name}` : ''}</p>
+            </div>
+            {m.already_in_pa ? (
+              <span className="text-[10px] font-black uppercase tracking-widest text-emerald-600 whitespace-nowrap">Já no PA</span>
+            ) : (
+              <button
+                onClick={() => onCreate(m)}
+                className="bg-brand-600 text-white px-4 py-2 rounded-xl font-bold text-xs hover:bg-brand-700 transition-all active:scale-95 whitespace-nowrap"
+              >
+                Cadastrar no PA
+              </button>
+            )}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function RoutinePanel({
   tasks, users, currentUser, isCoordinator, onOpenDailyTask, onOpenAction
 }: {
@@ -8667,7 +8856,7 @@ function DashboardView({
     return [
       { name: 'Realizado', value: filteredTasks.filter(t => t.status === 'realizado').length, color: '#10b981' }, // emerald-500
       { name: 'Fazendo', value: filteredTasks.filter(t => t.status === 'fazendo').length, color: '#f59e0b' },    // amber-500
-      { name: 'A Realizar', value: filteredTasks.filter(t => t.status === 'a realizar').length, color: '#6366f1' }, // indigo-500 (brand)
+      { name: 'A Realizar', value: filteredTasks.filter(t => t.status === 'a realizar').length, color: '#1e8ee0' }, // azul da marca
       { name: 'Impedido', value: filteredTasks.filter(t => t.status === 'impedido').length, color: '#ef4444' },  // red-500
       { name: 'Cancelado', value: filteredTasks.filter(t => t.status === 'cancelado').length, color: '#64748b' }   // slate-500
     ].filter(d => d.value > 0);
@@ -8735,7 +8924,7 @@ function DashboardView({
     return [
       { name: 'Realizado', value: filteredActions.filter(a => a.status === 'realizado').length, color: '#10b981' },
       { name: 'Fazendo', value: filteredActions.filter(a => a.status === 'fazendo').length, color: '#f59e0b' },
-      { name: 'A Realizar', value: filteredActions.filter(a => a.status === 'a realizar').length, color: '#6366f1' },
+      { name: 'A Realizar', value: filteredActions.filter(a => a.status === 'a realizar').length, color: '#1e8ee0' },
       { name: 'Impedido', value: filteredActions.filter(a => a.status === 'impedido').length, color: '#ef4444' },
       { name: 'Cancelado', value: filteredActions.filter(a => a.status === 'cancelado').length, color: '#64748b' }
     ].filter(d => d.value > 0);
@@ -8808,6 +8997,8 @@ function DashboardView({
         onOpenDailyTask={onOpenDailyTask}
         onOpenAction={onOpenAction}
       />
+
+      {isCoordinator && <WopIndicatorsCard />}
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm hover:shadow-md transition-all">
