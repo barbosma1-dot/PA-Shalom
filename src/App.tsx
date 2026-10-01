@@ -3939,6 +3939,7 @@ export default function App() {
             setViewType={setDashboardViewType}
             allTasks={tasks}
             users={users}
+            years={years}
             onOpenDailyTask={(id) => { setFocusDailyTaskId(id); setCurrentView('daily'); }}
             onOpenAction={(id) => { setSelectedActionId(id); setCurrentView('action-details'); }}
           />
@@ -8565,6 +8566,132 @@ function WopIndicatorsCard() {
   );
 }
 
+type PoMissionBudget = {
+  mission_name: string;
+  regional_name: string | null;
+  pa_mission_id: string | null;
+  revenue_planned: number;
+  revenue_actual: number;
+  expense_planned: number;
+  expense_actual: number;
+  events: number;
+};
+
+async function fetchPoBudget(year: number): Promise<{ ok: true; data: any } | { ok: false; status: number; error: string }> {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    const res = await fetch(`/api/integrations/po/budget?year=${year}`, {
+      headers: { Authorization: `Bearer ${session?.access_token}` }
+    });
+    const body = await res.json().catch(() => ({} as any));
+    if (!res.ok) return { ok: false, status: res.status, error: body?.error || 'Falha ao consultar o PO.' };
+    return { ok: true, data: body };
+  } catch {
+    return { ok: false, status: 0, error: 'Sem conexão com o servidor.' };
+  }
+}
+
+const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+
+function PoBudgetCard({ actions, missions, years }: { actions: Action[], missions: Mission[], years: Year[] }) {
+  const [year, setYear] = useState<number>(new Date().getFullYear());
+  const [loading, setLoading] = useState(true);
+  const [hidden, setHidden] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [rows, setRows] = useState<PoMissionBudget[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    fetchPoBudget(year).then(r => {
+      if (!alive) return;
+      if (r.ok) setRows(Array.isArray(r.data?.missions) ? r.data.missions : []);
+      else if (r.status === 403 || r.status === 503) setHidden(true);
+      else setError(r.error);
+      setLoading(false);
+    });
+    return () => { alive = false; };
+  }, [year]);
+
+  // Custo planejado das ações do PA no ano, por missão (já vem no escopo do usuário)
+  const paCost = useMemo(() => {
+    const yearIds = new Set(years.filter(y => Number(y.year) === year).map(y => y.id));
+    const byMission = new Map<string, number>();
+    for (const a of actions) {
+      if (!a.mission_id || !yearIds.has(a.year_id)) continue;
+      byMission.set(a.mission_id, (byMission.get(a.mission_id) || 0) + (Number(a.cost) || 0));
+    }
+    return byMission;
+  }, [actions, years, year]);
+
+  if (hidden) return null;
+
+  const yearOptions = Array.from(new Set([new Date().getFullYear() - 1, new Date().getFullYear(), new Date().getFullYear() + 1, ...years.map(y => Number(y.year))]))
+    .filter(n => Number.isFinite(n)).sort((a, b) => a - b);
+  const totalExpense = rows.reduce((n, r) => n + r.expense_planned, 0);
+
+  return (
+    <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Orçamento (PO)</h3>
+          <p className="text-[11px] text-slate-400 font-bold">Despesa prevista no PO × custo planejado das ações do PA</p>
+        </div>
+        <div className="flex items-center gap-3">
+          {!loading && !error && rows.length > 0 && (
+            <span className="text-[11px] font-bold text-slate-500">{brl(totalExpense)} previstos</span>
+          )}
+          <select value={year} onChange={e => setYear(Number(e.target.value))} className="text-xs font-bold px-2 py-1 rounded-lg border border-slate-200 bg-white">
+            {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
+          </select>
+        </div>
+      </div>
+      {loading && <p className="text-xs text-slate-400 font-bold">Carregando orçamento do PO…</p>}
+      {error && <p className="text-xs text-amber-600 font-bold">{error}</p>}
+      {!loading && !error && rows.length === 0 && (
+        <p className="text-xs text-slate-400 font-bold">Nenhuma missão do PO corresponde às suas missões no PA (o vínculo é pelo nome da missão).</p>
+      )}
+      {!loading && rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="text-[10px] uppercase tracking-widest text-slate-400">
+                <th className="py-2 pr-4 font-black">Missão</th>
+                <th className="py-2 pr-4 font-black text-right">Despesa prevista (PO)</th>
+                <th className="py-2 pr-4 font-black text-right">Despesa realizada (PO)</th>
+                <th className="py-2 pr-4 font-black text-right">Custo das ações (PA)</th>
+                <th className="py-2 font-black text-right">Saldo PO − PA</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => {
+                const pa = r.pa_mission_id ? (paCost.get(r.pa_mission_id) || 0) : null;
+                const saldo = pa == null ? null : r.expense_planned - pa;
+                return (
+                  <tr key={r.mission_name} className="border-t border-slate-50">
+                    <td className="py-2 pr-4 font-bold text-slate-700">
+                      {r.mission_name}
+                      {!r.pa_mission_id && <span className="ml-2 text-[9px] font-black uppercase text-amber-600">sem missão no PA</span>}
+                    </td>
+                    <td className="py-2 pr-4 text-right font-bold text-slate-600">{brl(r.expense_planned)}</td>
+                    <td className="py-2 pr-4 text-right font-bold text-slate-600">{brl(r.expense_actual)}</td>
+                    <td className="py-2 pr-4 text-right font-bold text-slate-600">{pa == null ? '—' : brl(pa)}</td>
+                    <td className={`py-2 text-right font-black ${saldo == null ? 'text-slate-400' : saldo < 0 ? 'text-red-600' : 'text-brand-600'}`}>
+                      {saldo == null ? '—' : brl(saldo)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-[10px] text-slate-400 font-bold">Saldo negativo: as ações do PA planejam gastar mais do que o orçamento previsto no PO.</p>
+    </div>
+  );
+}
+
 function WopMembersPanel({ onCreate }: { onCreate: (m: WopMember) => void }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -8786,11 +8913,13 @@ function DashboardView({
   setViewType,
   allTasks,
   users,
+  years,
   onOpenDailyTask,
   onOpenAction
 }: { 
   allTasks: Task[],
   users: User[],
+  years: Year[],
   onOpenDailyTask: (id: string) => void,
   onOpenAction: (id: string) => void,
   actions: Action[], 
@@ -8999,6 +9128,8 @@ function DashboardView({
       />
 
       {isCoordinator && <WopIndicatorsCard />}
+
+      {isCoordinator && <PoBudgetCard actions={actions} missions={missions} years={years} />}
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm hover:shadow-md transition-all">
