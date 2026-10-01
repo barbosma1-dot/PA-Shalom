@@ -120,6 +120,9 @@ interface Task {
   cost: number;
   checklist?: ChecklistItem[];
   created_at?: string;
+  created_by?: string | null;
+  completion_note?: string | null;
+  completed_at?: string | null;
 }
 interface Notification {
   id: string;
@@ -129,6 +132,7 @@ interface Notification {
   read: boolean;
   created_at: string;
   type?: 'success' | 'error' | 'info' | 'warning';
+  related_task_id?: string | null;
 }
 interface Action { 
   id: string; 
@@ -363,8 +367,9 @@ export default function App() {
   const [actionSearch, setActionSearch] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
-  const [currentView, setCurrentView] = useState<'planning' | 'admin' | 'missions' | 'kanban' | 'timeline' | 'action-details' | 'new-goal' | 'edit-goal' | 'profile' | 'dashboard' | 'new-action' | 'edit-action' | 'new-mission' | 'edit-mission' | 'new-regional' | 'edit-regional'>('dashboard');
+  const [currentView, setCurrentView] = useState<'planning' | 'admin' | 'missions' | 'kanban' | 'timeline' | 'action-details' | 'new-goal' | 'edit-goal' | 'profile' | 'dashboard' | 'daily' | 'new-action' | 'edit-action' | 'new-mission' | 'edit-mission' | 'new-regional' | 'edit-regional'>('dashboard');
   const [lastView, setLastView] = useState<'planning' | 'kanban' | 'timeline'>('kanban');
+  const [focusDailyTaskId, setFocusDailyTaskId] = useState<string | null>(null);
   const [missionsActiveTab, setMissionsActiveTab] = useState<'missions' | 'regionals'>('missions');
   const [selectedActionId, setSelectedActionId] = useState<string | null>(null);
   const [isAddingAction, setIsAddingAction] = useState(false);
@@ -2194,7 +2199,7 @@ export default function App() {
             status: 'a realizar',
             responsible_id: data.responsible_id,
             due_date: data.due_date,
-            start_date: new Date().toISOString(),
+            start_date: new Date(data.due_date) < new Date() ? data.due_date : new Date().toISOString(),
             end_date: data.due_date,
             cost: 0,
             mission_id: data.mission_id
@@ -2245,7 +2250,6 @@ export default function App() {
       sector_id: formData.get('sector_id') as string,
       year_id: formData.get('year_id') as string,
       responsible_id,
-      responsible_name,
       status: formData.get('status') as Action['status'],
       mission_id,
       cost: Number(formData.get('cost') || 0)
@@ -2322,6 +2326,11 @@ export default function App() {
       checklist: JSON.stringify(modalChecklist)
     };
 
+    if (data.start_date && data.end_date && data.end_date < data.start_date) {
+      setAlertModal({ title: 'Datas inválidas', message: 'A data final da tarefa não pode ser anterior à data inicial.' });
+      return;
+    }
+
     try {
       const { error } = await supabase.from('tasks').insert(data);
       if (error) throw error;
@@ -2359,6 +2368,11 @@ export default function App() {
       cost: Number(formData.get('cost')) || 0,
       checklist: JSON.stringify(modalChecklist)
     };
+
+    if (data.start_date && data.end_date && data.end_date < data.start_date) {
+      setAlertModal({ title: 'Datas inválidas', message: 'A data final da tarefa não pode ser anterior à data inicial.' });
+      return;
+    }
 
     try {
       const { error } = await supabase.from('tasks').update(data).eq('id', editingTask.id);
@@ -3298,6 +3312,13 @@ export default function App() {
               onClick={() => { setCurrentView('kanban'); setLastView('kanban'); }}
             />
             <SidebarLink 
+              icon={<ListChecks className="w-5 h-5" />} 
+              label="Minhas Tarefas" 
+              active={currentView === 'daily'} 
+              collapsed={isSidebarCollapsed}
+              onClick={() => setCurrentView('daily')}
+            />
+            <SidebarLink 
               icon={<Layout className="w-5 h-5" />} 
               label="Planejamento" 
               active={currentView === 'planning'} 
@@ -3412,6 +3433,12 @@ export default function App() {
               onClick={() => { setCurrentView('kanban'); setLastView('kanban'); setIsSidebarOpen(false); }}
             />
             <SidebarLink 
+              icon={<ListChecks className="w-5 h-5" />} 
+              label="Minhas Tarefas" 
+              active={currentView === 'daily'} 
+              onClick={() => { setCurrentView('daily'); setIsSidebarOpen(false); }}
+            />
+            <SidebarLink 
               icon={<Layout className="w-5 h-5" />} 
               label="Planejamento" 
               active={currentView === 'planning'} 
@@ -3478,6 +3505,7 @@ export default function App() {
                 <div>
                   <h2 className="text-xl font-display font-bold text-slate-900 tracking-tight">
                     {currentView === 'kanban' ? 'Quadro Kanban' : 
+                     currentView === 'daily' ? 'Minhas Tarefas' : 
                      currentView === 'planning' ? 'Planejamento Estratégico' : 
                      currentView === 'timeline' ? 'Cronograma de Ações' : 
                      currentView === 'missions' ? 'Gestão de Missões' : 
@@ -3568,7 +3596,7 @@ export default function App() {
                             notifications.map(n => (
                               <div 
                                 key={n.id} 
-                                onClick={() => markNotificationRead(n.id)}
+                                onClick={() => { markNotificationRead(n.id); if (n.related_task_id) { setFocusDailyTaskId(n.related_task_id); setCurrentView('daily'); setShowNotifications(false); } }}
                                 className={`p-4 border-b border-slate-50 cursor-pointer transition-all hover:bg-slate-50 ${n.read ? 'opacity-60' : 'bg-brand-50/30'}`}
                               >
                                 <p className="text-sm text-slate-800 mb-1 font-medium leading-snug">{n.message}</p>
@@ -3612,6 +3640,18 @@ export default function App() {
 
         <main className="flex-1 overflow-y-auto bg-blue-50/10 p-4 md:p-8">
           <div className="max-w-7xl mx-auto">
+            {currentView === 'daily' && (
+              <DailyTasksView
+                tasks={tasks}
+                users={users}
+                currentUser={currentUser}
+                isAdmin={isAdmin || isPrimaryAdmin}
+                canManageUser={canManageUser}
+                onRefresh={fetchAllData}
+                focusTaskId={focusDailyTaskId}
+              />
+            )}
+
             {currentView === 'kanban' && (
               <KanbanView 
                 actions={filteredActions} 
@@ -8145,6 +8185,251 @@ function TimelineView({
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ===== Tarefa 05 — Rotina da coordenação: tarefas do dia a dia =====
+function DailyTasksView({
+  tasks, users, currentUser, isAdmin, canManageUser, onRefresh, focusTaskId
+}: {
+  tasks: Task[];
+  users: User[];
+  currentUser: User | null;
+  isAdmin: boolean;
+  canManageUser: (u: User) => boolean;
+  onRefresh: () => void;
+  focusTaskId?: string | null;
+}) {
+  const roleLevel: Record<string, number> = { admin: 4, regional_coordinator: 3, mission_coordinator: 2, sector_coordinator: 1, user: 0 };
+  const isCoordinator = isAdmin || (roleLevel[currentUser?.role || 'user'] ?? 0) > 0;
+  const [tab, setTab] = useState<'mine' | 'assigned'>('mine');
+  const [filter, setFilter] = useState<'open' | 'done'>('open');
+  const [editing, setEditing] = useState<Task | 'new' | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [noteFor, setNoteFor] = useState<{ id: string; status: 'realizado' | 'impedido' } | null>(null);
+  const [noteText, setNoteText] = useState('');
+  const [fTitle, setFTitle] = useState('');
+  const [fDesc, setFDesc] = useState('');
+  const [fResp, setFResp] = useState('');
+  const [fDue, setFDue] = useState('');
+  const [fItems, setFItems] = useState<string[]>([]);
+  const [fNewItem, setFNewItem] = useState('');
+
+  const today = new Date().toLocaleDateString('en-CA');
+  const daily = useMemo(() => tasks.filter(t => !t.action_id), [tasks]);
+  const mine = useMemo(() => daily.filter(t => t.responsible_id === currentUser?.id), [daily, currentUser]);
+  const assigned = useMemo(() => daily.filter(t => t.responsible_id !== currentUser?.id), [daily, currentUser]);
+  const list = (tab === 'mine' || !isCoordinator ? mine : assigned)
+    .filter(t => filter === 'done' ? (t.status === 'realizado' || t.status === 'cancelado') : (t.status !== 'realizado' && t.status !== 'cancelado'))
+    .sort((a, b) => String(a.due_date || '9999').localeCompare(String(b.due_date || '9999')));
+
+  useEffect(() => {
+    if (!focusTaskId) return;
+    const t = daily.find(x => x.id === focusTaskId);
+    if (t && t.responsible_id !== currentUser?.id && isCoordinator) setTab('assigned');
+  }, [focusTaskId, daily, currentUser, isCoordinator]);
+
+  const assignable = users.filter(u => u.id === currentUser?.id || canManageUser(u));
+  const dueDay = (t: Task) => (t.due_date || '').slice(0, 10);
+  const when = (t: Task) => {
+    const d = dueDay(t);
+    if (!d) return { label: 'Sem prazo', cls: 'bg-slate-100 text-slate-500' };
+    if (t.status === 'realizado') return { label: 'Concluída', cls: 'bg-emerald-50 text-emerald-600' };
+    if (d < today) return { label: 'Atrasada', cls: 'bg-rose-50 text-rose-600' };
+    if (d === today) return { label: 'Hoje', cls: 'bg-amber-50 text-amber-600' };
+    return { label: d.split('-').reverse().slice(0, 2).join('/'), cls: 'bg-slate-100 text-slate-500' };
+  };
+  const statusLabel: Record<string, string> = { 'a realizar': 'A fazer', fazendo: 'Fazendo', realizado: 'Concluída', impedido: 'Impedida', cancelado: 'Cancelada' };
+
+  const openForm = (t: Task | 'new') => {
+    setError(null);
+    setEditing(t);
+    if (t === 'new') { setFTitle(''); setFDesc(''); setFResp(''); setFDue(''); setFItems([]); }
+    else {
+      setFTitle(t.title); setFDesc(t.description || ''); setFResp(t.responsible_id || '');
+      setFDue(dueDay(t)); setFItems((t.checklist || []).map(c => c.title));
+    }
+    setFNewItem('');
+  };
+
+  const run = async (fn: () => PromiseLike<{ error: any }>) => {
+    setBusy(true); setError(null);
+    try {
+      const { error: e } = await fn();
+      if (e) throw e;
+      onRefresh();
+      return true;
+    } catch (e: any) {
+      setError(e?.message || 'Não foi possível concluir a operação.');
+      return false;
+    } finally { setBusy(false); }
+  };
+
+  const save = async () => {
+    if (!fTitle.trim()) { setError('Informe o título da tarefa.'); return; }
+    if (!fResp) { setError('Escolha o responsável.'); return; }
+    const old = editing !== 'new' && editing ? editing : null;
+    const checklist = fItems.map((title, i) => {
+      const prev = old?.checklist?.find(c => c.title === title);
+      return prev || { id: `${Date.now()}-${i}`, title, date: fDue || '', completed: false };
+    });
+    const payload: any = {
+      title: fTitle.trim(),
+      description: fDesc.trim(),
+      responsible_id: fResp,
+      due_date: fDue ? `${fDue}T12:00:00Z` : null,
+      end_date: fDue ? `${fDue}T12:00:00Z` : null,
+      checklist
+    };
+    const ok = old
+      ? await run(() => supabase.from('tasks').update(payload).eq('id', old.id))
+      : await run(() => supabase.from('tasks').insert({ ...payload, action_id: null, status: 'a realizar' }));
+    if (ok) setEditing(null);
+  };
+
+  const setStatus = (t: Task, status: string, note?: string) =>
+    run(() => supabase.from('tasks').update(note !== undefined ? { status, completion_note: note } : { status }).eq('id', t.id));
+
+  const toggleItem = (t: Task, id: string) => {
+    const next = (t.checklist || []).map(c => c.id === id ? { ...c, completed: !c.completed } : c);
+    return run(() => supabase.from('tasks').update({ checklist: next }).eq('id', t.id));
+  };
+
+  const remove = (t: Task) => {
+    if (window.confirm(`Excluir a tarefa "${t.title}"?`)) run(() => supabase.from('tasks').delete().eq('id', t.id));
+  };
+
+  const confirmNote = async () => {
+    if (!noteFor) return;
+    if (noteFor.status === 'impedido' && !noteText.trim()) { setError('Descreva o impedimento.'); return; }
+    const t = daily.find(x => x.id === noteFor.id);
+    if (t && await setStatus(t, noteFor.status, noteText.trim())) { setNoteFor(null); setNoteText(''); }
+  };
+
+  const canEditTask = (t: Task) => isAdmin || t.created_by === currentUser?.id || users.some(u => u.id === t.responsible_id && canManageUser(u));
+  const showAssigned = isCoordinator && tab === 'assigned';
+
+  return (
+    <div className="max-w-3xl mx-auto space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex bg-slate-100 p-1 rounded-2xl">
+          <button onClick={() => setTab('mine')} className={`px-4 py-2 rounded-xl text-xs font-bold ${tab === 'mine' || !isCoordinator ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-500'}`}>Para mim ({mine.filter(t => t.status !== 'realizado' && t.status !== 'cancelado').length})</button>
+          {isCoordinator && (
+            <button onClick={() => setTab('assigned')} className={`px-4 py-2 rounded-xl text-xs font-bold ${tab === 'assigned' ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-500'}`}>Que passei ({assigned.filter(t => t.status !== 'realizado' && t.status !== 'cancelado').length})</button>
+          )}
+        </div>
+        {isCoordinator && (
+          <button onClick={() => openForm('new')} className="flex items-center gap-2 px-4 py-2.5 bg-brand-600 text-white rounded-2xl text-xs font-bold shadow-lg shadow-brand-100">
+            <Plus className="w-4 h-4" /> Nova tarefa
+          </button>
+        )}
+      </div>
+
+      <div className="flex gap-2">
+        {(['open', 'done'] as const).map(f => (
+          <button key={f} onClick={() => setFilter(f)} className={`px-3 py-1.5 rounded-full text-[11px] font-bold border ${filter === f ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-500 border-slate-200'}`}>
+            {f === 'open' ? 'Em aberto' : 'Concluídas'}
+          </button>
+        ))}
+      </div>
+
+      {error && !editing && !noteFor && <div className="p-3 rounded-2xl bg-rose-50 text-rose-600 text-xs font-bold">{error}</div>}
+
+      {list.length === 0 ? (
+        <div className="p-10 text-center bg-white rounded-3xl border border-slate-100 text-slate-400 text-sm font-medium">
+          {filter === 'open' ? (showAssigned ? 'Nenhuma tarefa em aberto passada por você.' : 'Nenhuma tarefa em aberto para você.') : 'Nada concluído ainda.'}
+        </div>
+      ) : list.map(t => {
+        const w = when(t);
+        const isMine = t.responsible_id === currentUser?.id;
+        const done = t.status === 'realizado' || t.status === 'cancelado';
+        const items = t.checklist || [];
+        return (
+          <div key={t.id} className={`p-4 bg-white rounded-3xl border shadow-sm space-y-3 ${t.id === focusTaskId ? 'border-brand-300' : 'border-slate-100'}`}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h4 className={`font-display font-bold text-slate-900 leading-snug ${done ? 'line-through opacity-60' : ''}`}>{t.title}</h4>
+                {showAssigned && <p className="text-[11px] text-slate-400 font-bold mt-0.5">Para {t.responsible_name || '—'}</p>}
+              </div>
+              <div className="flex flex-col items-end gap-1 shrink-0">
+                <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${w.cls}`}>{w.label}</span>
+                <span className="text-[10px] font-bold text-slate-400">{statusLabel[t.status] || t.status}</span>
+              </div>
+            </div>
+            {t.description && <p className="text-sm text-slate-600 whitespace-pre-line">{t.description}</p>}
+            {items.length > 0 && (
+              <div className="space-y-1.5">
+                {items.map(c => (
+                  <button key={c.id} disabled={busy || done || !(isMine || canEditTask(t))} onClick={() => toggleItem(t, c.id)} className="w-full flex items-center gap-2 text-left text-sm text-slate-700 disabled:opacity-60">
+                    {c.completed ? <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" /> : <Circle className="w-4 h-4 text-slate-300 shrink-0" />}
+                    <span className={c.completed ? 'line-through text-slate-400' : ''}>{c.title}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {t.completion_note && <p className="text-xs bg-slate-50 rounded-2xl p-3 text-slate-600"><span className="font-bold">Relato: </span>{t.completion_note}</p>}
+
+            {noteFor?.id === t.id ? (
+              <div className="space-y-2">
+                <textarea value={noteText} onChange={e => setNoteText(e.target.value)} rows={2} placeholder={noteFor.status === 'impedido' ? 'O que está impedindo?' : 'Relato (opcional)'} className="w-full p-3 rounded-2xl border border-slate-200 text-sm" />
+                {error && <p className="text-xs text-rose-600 font-bold">{error}</p>}
+                <div className="flex gap-2">
+                  <button disabled={busy} onClick={confirmNote} className="px-4 py-2 bg-brand-600 text-white rounded-xl text-xs font-bold">Confirmar</button>
+                  <button onClick={() => { setNoteFor(null); setNoteText(''); setError(null); }} className="px-4 py-2 bg-slate-100 text-slate-600 rounded-xl text-xs font-bold">Cancelar</button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {(isMine || canEditTask(t)) && !done && t.status !== 'fazendo' && <button disabled={busy} onClick={() => setStatus(t, 'fazendo')} className="px-3 py-2 bg-blue-50 text-blue-600 rounded-xl text-xs font-bold">Iniciar</button>}
+                {(isMine || canEditTask(t)) && !done && <button disabled={busy} onClick={() => { setNoteFor({ id: t.id, status: 'realizado' }); setNoteText(t.completion_note || ''); setError(null); }} className="px-3 py-2 bg-emerald-50 text-emerald-600 rounded-xl text-xs font-bold">Concluir</button>}
+                {(isMine || canEditTask(t)) && !done && t.status !== 'impedido' && <button disabled={busy} onClick={() => { setNoteFor({ id: t.id, status: 'impedido' }); setNoteText(''); setError(null); }} className="px-3 py-2 bg-amber-50 text-amber-600 rounded-xl text-xs font-bold">Impedida</button>}
+                {(isMine || canEditTask(t)) && t.status === 'realizado' && <button disabled={busy} onClick={() => setStatus(t, 'a realizar')} className="px-3 py-2 bg-slate-100 text-slate-600 rounded-xl text-xs font-bold">Reabrir</button>}
+                {canEditTask(t) && <button onClick={() => openForm(t)} className="px-3 py-2 bg-slate-100 text-slate-600 rounded-xl text-xs font-bold flex items-center gap-1"><Pencil className="w-3 h-3" />Editar</button>}
+                {canEditTask(t) && !done && <button disabled={busy} onClick={() => setStatus(t, 'cancelado')} className="px-3 py-2 bg-slate-100 text-slate-500 rounded-xl text-xs font-bold">Cancelar</button>}
+                {canEditTask(t) && <button disabled={busy} onClick={() => remove(t)} className="px-3 py-2 bg-rose-50 text-rose-500 rounded-xl text-xs font-bold"><Trash2 className="w-3 h-3" /></button>}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      {editing && (
+        <div className="fixed inset-0 z-[200] bg-slate-900/40 flex items-end md:items-center justify-center p-0 md:p-6" onClick={() => setEditing(null)}>
+          <div className="bg-white w-full md:max-w-lg rounded-t-3xl md:rounded-3xl p-5 space-y-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <h3 className="font-display font-bold text-lg text-slate-900">{editing === 'new' ? 'Nova tarefa' : 'Editar tarefa'}</h3>
+              <button onClick={() => setEditing(null)} className="p-2 text-slate-400"><X className="w-5 h-5" /></button>
+            </div>
+            <input value={fTitle} onChange={e => setFTitle(e.target.value)} placeholder="O que precisa ser feito?" className="w-full p-3 rounded-2xl border border-slate-200 text-sm" />
+            <textarea value={fDesc} onChange={e => setFDesc(e.target.value)} rows={3} placeholder="Detalhes (opcional)" className="w-full p-3 rounded-2xl border border-slate-200 text-sm" />
+            <select value={fResp} onChange={e => setFResp(e.target.value)} className="w-full p-3 rounded-2xl border border-slate-200 text-sm bg-white">
+              <option value="">Responsável…</option>
+              {assignable.map(u => <option key={u.id} value={u.id}>{u.name}{u.id === currentUser?.id ? ' (eu)' : ''}</option>)}
+            </select>
+            <div>
+              <label className="text-[11px] font-bold text-slate-400 uppercase">Prazo</label>
+              <input type="date" value={fDue} onChange={e => setFDue(e.target.value)} className="w-full p-3 rounded-2xl border border-slate-200 text-sm" />
+            </div>
+            <div className="space-y-2">
+              <label className="text-[11px] font-bold text-slate-400 uppercase">Checklist (opcional)</label>
+              {fItems.map((it, i) => (
+                <div key={i} className="flex items-center gap-2 text-sm text-slate-700">
+                  <span className="flex-1">{it}</span>
+                  <button onClick={() => setFItems(fItems.filter((_, j) => j !== i))} className="text-rose-400"><X className="w-4 h-4" /></button>
+                </div>
+              ))}
+              <div className="flex gap-2">
+                <input value={fNewItem} onChange={e => setFNewItem(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (fNewItem.trim()) { setFItems([...fItems, fNewItem.trim()]); setFNewItem(''); } } }} placeholder="Novo item" className="flex-1 p-3 rounded-2xl border border-slate-200 text-sm" />
+                <button onClick={() => { if (fNewItem.trim()) { setFItems([...fItems, fNewItem.trim()]); setFNewItem(''); } }} className="px-4 bg-slate-100 rounded-2xl"><Plus className="w-4 h-4" /></button>
+              </div>
+            </div>
+            {error && <p className="text-xs text-rose-600 font-bold">{error}</p>}
+            <button disabled={busy} onClick={save} className="w-full py-3 bg-brand-600 text-white rounded-2xl text-sm font-bold disabled:opacity-60">{busy ? 'Salvando…' : editing === 'new' ? 'Passar tarefa' : 'Salvar'}</button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
