@@ -11,6 +11,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const supabaseUrl = process.env.VITE_SUPABASE_URL || "https://placeholder-project.supabase.co";
+const supabaseAnonKey = process.env.VITE_SUPABASE_ANON_KEY || "placeholder-anon-key";
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || "placeholder-key";
 const adminSupabase = createClient(supabaseUrl, supabaseServiceKey, {
   auth: {
@@ -25,8 +26,9 @@ async function startServer() {
 
   app.use(express.json());
 
-  // Middleware to check if requester is admin
-  const checkAdmin = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  // Autentica o chamador; a autoridade por alvo/escopo é decidida no banco
+  // (pa_can_manage_user / pa_can_assign_scope) com o JWT do próprio chamador.
+  const checkManager = async (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const authHeader = req.headers.authorization;
     if (!authHeader) return res.status(401).json({ error: "No authorization header" });
 
@@ -35,26 +37,30 @@ async function startServer() {
 
     if (error || !user) return res.status(401).json({ error: "Invalid token" });
 
-    // Check role in public.users
-    const { data: userData, error: userError } = await adminSupabase
-      .from("users")
-      .select("role")
-      .eq("id", user.id)
-      .single();
-
-    if (userError || userData.role !== 'admin') {
-      return res.status(403).json({ error: "Not authorized as admin" });
-    }
-
+    res.locals.user = user;
+    res.locals.caller = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+      global: { headers: { Authorization: `Bearer ${token}` } }
+    });
     next();
   };
 
+  const PROFILE_FIELDS = [
+    "role", "regional_id", "mission_id", "sector_id", "phone", "avatar",
+    "is_mission_responsible", "sector_limits"
+  ];
+
   // API Admin Routes
-  app.post("/api/admin/change-password", checkAdmin, async (req, res) => {
+  app.post("/api/admin/change-password", checkManager, async (req, res) => {
     const { userId, newPassword } = req.body;
     if (!userId || !newPassword) return res.status(400).json({ error: "Missing parameters" });
+    if (String(newPassword).length < 6) return res.status(400).json({ error: "A senha deve ter pelo menos 6 caracteres" });
 
-    const { data, error } = await adminSupabase.auth.admin.updateUserById(userId, {
+    const { data: allowed, error: rpcError } = await res.locals.caller.rpc("pa_can_manage_user", { uid: userId });
+    if (rpcError) return res.status(500).json({ error: rpcError.message });
+    if (allowed !== true) return res.status(403).json({ error: "Sem autoridade para alterar a senha deste usuário" });
+
+    const { error } = await adminSupabase.auth.admin.updateUserById(userId, {
       password: newPassword
     });
 
@@ -62,9 +68,16 @@ async function startServer() {
     res.json({ message: "Password updated successfully" });
   });
 
-  app.delete("/api/admin/users/:id", checkAdmin, async (req, res) => {
+  app.delete("/api/admin/users/:id", checkManager, async (req, res) => {
     const userId = req.params.id;
-    
+    if (userId === res.locals.user.id) {
+      return res.status(403).json({ error: "Você não pode excluir o próprio usuário" });
+    }
+
+    const { data: allowed, error: rpcError } = await res.locals.caller.rpc("pa_can_manage_user", { uid: userId });
+    if (rpcError) return res.status(500).json({ error: rpcError.message });
+    if (allowed !== true) return res.status(403).json({ error: "Sem autoridade para excluir este usuário" });
+
     // 1. Delete from auth.users
     const { error: authError } = await adminSupabase.auth.admin.deleteUser(userId);
     if (authError) return res.status(500).json({ error: authError.message });
@@ -80,16 +93,35 @@ async function startServer() {
     res.json({ message: "User deleted successfully" });
   });
 
-  app.post("/api/admin/users", checkAdmin, async (req, res) => {
-    const { email, password, name, ...profileData } = req.body;
-    
+  app.post("/api/admin/users", checkManager, async (req, res) => {
+    const { email, password, name } = req.body;
+
     if (!email || !password || !name) {
       return res.status(400).json({ error: "Email, password and name are required" });
     }
 
+    const profileData: Record<string, any> = {};
+    for (const f of PROFILE_FIELDS) {
+      if (req.body[f] !== undefined) profileData[f] = req.body[f] === "" ? null : req.body[f];
+    }
+    profileData.role = profileData.role || "user";
+
+    const { data: allowed, error: rpcError } = await res.locals.caller.rpc("pa_can_assign_scope", {
+      p_role: profileData.role,
+      p_regional: profileData.regional_id ?? null,
+      p_mission: profileData.mission_id ?? null,
+      p_sector: profileData.sector_id ?? null
+    });
+    if (rpcError) return res.status(500).json({ error: rpcError.message });
+    if (allowed !== true) {
+      return res.status(403).json({ error: "Sem autoridade para criar usuário com este papel/escopo" });
+    }
+
+    const emailNormalized = String(email).trim().toLowerCase();
+
     // 1. Create in auth.users
     const { data: authUser, error: authError } = await adminSupabase.auth.admin.createUser({
-      email,
+      email: emailNormalized,
       password,
       email_confirm: true,
       user_metadata: { name }
@@ -102,7 +134,7 @@ async function startServer() {
       .from("users")
       .insert({
         id: authUser.user.id,
-        email,
+        email: emailNormalized,
         name,
         ...profileData
       });
