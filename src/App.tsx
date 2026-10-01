@@ -1147,6 +1147,23 @@ export default function App() {
     return false;
   };
 
+  // Tarefa 03: papéis que o usuário logado pode atribuir (estritamente abaixo do seu)
+  const canAssignRole = (role: string) => {
+    if (isAdmin) return true;
+    const order: Record<string, number> = { admin: 4, regional_coordinator: 3, mission_coordinator: 2, sector_coordinator: 1, user: 0 };
+    return (order[role] ?? 99) < (order[currentUser?.role || ''] ?? -1);
+  };
+
+  // Tarefa 03: responsável precisa ser admin, membro da missão ou coordenador da regional da missão
+  const isEligibleResponsible = (u: User, missionId?: string | null) => {
+    if (u.role === 'admin') return true;
+    const mid = missionId || (isAdmin || isRegionalCoordinator ? null : currentUser?.mission_id || null);
+    if (!mid) return true;
+    if (String(u.mission_id) === String(mid)) return true;
+    const reg = missions.find(m => String(m.id) === String(mid))?.regional_id;
+    return !!reg && String(u.regional_id) === String(reg);
+  };
+
   const canManageAccessCode = (code: AccessCode) => {
     if (isAdmin) return true;
     
@@ -4101,10 +4118,7 @@ export default function App() {
                         <label className="text-xs font-black uppercase tracking-widest text-slate-400 ml-1">Responsável</label>
                         <select name="responsible_id" className="w-full px-6 py-4 bg-slate-50 border-2 border-transparent rounded-2xl text-sm font-bold text-slate-700 outline-none focus:bg-white focus:border-brand-500/20 transition-all appearance-none cursor-pointer">
                           <option value="">Selecione o responsável</option>
-                          {users.filter(u => isAdmin 
-                            ? (!(modalMissionId || globalMissionId) || u.mission_id === (modalMissionId || globalMissionId) || u.role === 'admin') 
-                            : (u.mission_id === currentUser?.mission_id || u.role === 'admin')
-                          ).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+                          {users.filter(u => isEligibleResponsible(u, modalMissionId || globalMissionId)).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
                         </select>
                       </div>
                       <div className="space-y-2">
@@ -4192,9 +4206,9 @@ export default function App() {
                         <SearchableSelect 
                           options={users
                             .filter(u => {
-                              if (isAdmin) return !(modalMissionId || globalMissionId) || String(u.mission_id) === String(modalMissionId || globalMissionId) || u.role === 'admin';
+                              if (isAdmin) return isEligibleResponsible(u, modalMissionId || globalMissionId);
                               if (isSectorCoordinator) return String(u.mission_id) === String(currentUser?.mission_id) && String(u.sector_id) === String(currentUser?.sector_id);
-                              return String(u.mission_id) === String(currentUser?.mission_id) || u.role === 'admin';
+                              return isEligibleResponsible(u, modalMissionId || globalMissionId);
                             })
                             .map(u => ({ id: String(u.id), name: u.name }))
                           }
@@ -4323,10 +4337,7 @@ export default function App() {
                         <label className="text-xs font-black uppercase tracking-widest text-slate-400 ml-1">Responsável</label>
                         <select name="responsible_id" defaultValue={editingGoal.responsible_id || ''} className="w-full px-6 py-4 bg-slate-50 border-2 border-transparent rounded-2xl text-sm font-bold text-slate-700 outline-none focus:bg-white focus:border-brand-500/20 transition-all appearance-none cursor-pointer">
                           <option value="">Selecione o responsável</option>
-                          {users.filter(u => isAdmin 
-                            ? (!modalMissionId || u.mission_id === modalMissionId || u.role === 'admin') 
-                            : (u.mission_id === currentUser?.mission_id || u.role === 'admin')
-                          ).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+                          {users.filter(u => isEligibleResponsible(u, modalMissionId)).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
                         </select>
                       </div>
                       <div className="space-y-2">
@@ -4599,9 +4610,9 @@ export default function App() {
                     <SearchableSelect 
                       options={users
                         .filter(u => {
-                          if (isAdmin) return !modalMissionId || String(u.mission_id) == String(modalMissionId);
+                          if (isAdmin) return isEligibleResponsible(u, modalMissionId);
                           if (isSectorCoordinator) return String(u.mission_id) === String(currentUser?.mission_id) && String(u.sector_id) === String(currentUser?.sector_id);
-                          return String(u.mission_id) == String(currentUser?.mission_id);
+                          return isEligibleResponsible(u, modalMissionId);
                         })
                         .map(u => ({ id: u.id, name: u.name }))
                       }
@@ -4715,9 +4726,9 @@ export default function App() {
                   <select name="responsible_id" className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold text-slate-600 outline-none focus:bg-white focus:border-brand-500 transition-all appearance-none">
                     <option value="">Selecione um responsável...</option>
                     {users.filter(u => {
-                      if (isAdmin) return !modalMissionId || u.mission_id === modalMissionId || u.role === 'admin';
+                      if (isAdmin) return isEligibleResponsible(u, modalMissionId);
                       if (isSectorCoordinator) return u.mission_id === currentUser?.mission_id && u.sector_id === currentUser?.sector_id;
-                      return u.mission_id === currentUser?.mission_id || u.role === 'admin';
+                      return isEligibleResponsible(u, modalMissionId);
                     }).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
                   </select>
                 </div>
@@ -4911,9 +4922,9 @@ export default function App() {
                   <select name="responsible_id" defaultValue={editingTask.responsible_id} className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 text-sm font-bold text-slate-600 focus:bg-white focus:border-brand-500 transition-all outline-none appearance-none">
                     <option value="">Selecione...</option>
                     {users.filter(u => {
-                      if (isAdmin) return !modalMissionId || u.mission_id === modalMissionId || u.role === 'admin';
+                      if (isAdmin) return isEligibleResponsible(u, modalMissionId);
                       if (isSectorCoordinator) return u.mission_id === currentUser?.mission_id && u.sector_id === currentUser?.sector_id;
-                      return u.mission_id === currentUser?.mission_id || u.role === 'admin';
+                      return isEligibleResponsible(u, modalMissionId);
                     }).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
                   </select>
                 </div>
@@ -5277,10 +5288,10 @@ export default function App() {
                       onChange={(e) => setModalUserRole(e.target.value as User['role'])}
                     >
                       <option value="user">Usuário Comum</option>
-                      <option value="sector_coordinator">Coordenador de Setor</option>
-                      <option value="mission_coordinator">Coordenador de Missão</option>
-                      <option value="regional_coordinator">Coordenador de Regional</option>
-                      <option value="admin">Administrador</option>
+                      {canAssignRole('sector_coordinator') && <option value="sector_coordinator">Coordenador de Setor</option>}
+                      {canAssignRole('mission_coordinator') && <option value="mission_coordinator">Coordenador de Missão</option>}
+                      {canAssignRole('regional_coordinator') && <option value="regional_coordinator">Coordenador de Regional</option>}
+                      {canAssignRole('admin') && <option value="admin">Administrador</option>}
                     </select>
                   </div>
                   
@@ -5492,10 +5503,10 @@ export default function App() {
                       onChange={(e) => setModalUserRole(e.target.value as User['role'])}
                     >
                       <option value="user">Usuário Comum</option>
-                      <option value="sector_coordinator">Coordenador de Setor</option>
-                      <option value="mission_coordinator">Coordenador de Missão</option>
-                      <option value="regional_coordinator">Coordenador de Regional</option>
-                      <option value="admin">Administrador</option>
+                      {canAssignRole('sector_coordinator') && <option value="sector_coordinator">Coordenador de Setor</option>}
+                      {canAssignRole('mission_coordinator') && <option value="mission_coordinator">Coordenador de Missão</option>}
+                      {canAssignRole('regional_coordinator') && <option value="regional_coordinator">Coordenador de Regional</option>}
+                      {canAssignRole('admin') && <option value="admin">Administrador</option>}
                     </select>
                   </div>
                   
