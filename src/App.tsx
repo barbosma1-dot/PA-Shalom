@@ -8692,6 +8692,121 @@ function PoBudgetCard({ actions, missions, years }: { actions: Action[], mission
   );
 }
 
+type BenfeitorMissionRow = {
+  mission_name: string;
+  regional_name: string | null;
+  pa_mission_id: string | null;
+  cal_obra_meta: number;
+  cal_obra_realizado: number;
+  benfeitor_meta: number;
+  benfeitor_realizado: number;
+  benfeitores_ativos: number;
+  lancamentos: number;
+};
+
+async function fetchBenfeitorProvidencia(year: number): Promise<{ ok: true; data: any } | { ok: false; status: number; error: string }> {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    const res = await fetch(`/api/integrations/benfeitor/providencia?year=${year}`, {
+      headers: { Authorization: `Bearer ${session?.access_token}` }
+    });
+    const body = await res.json().catch(() => ({} as any));
+    if (!res.ok) return { ok: false, status: res.status, error: body?.error || 'Falha ao consultar o Benfeitor da Paz.' };
+    return { ok: true, data: body };
+  } catch {
+    return { ok: false, status: 0, error: 'Sem conexão com o servidor.' };
+  }
+}
+
+const pctOf = (done: number, goal: number) => (goal > 0 ? `${Math.round((done / goal) * 100)}%` : '—');
+
+function BenfeitorProvidenciaCard({ years }: { years: Year[] }) {
+  const [year, setYear] = useState<number>(new Date().getFullYear());
+  const [untilMonth, setUntilMonth] = useState<number>(12);
+  const [loading, setLoading] = useState(true);
+  const [hidden, setHidden] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [rows, setRows] = useState<BenfeitorMissionRow[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError(null);
+    fetchBenfeitorProvidencia(year).then(r => {
+      if (!alive) return;
+      if (r.ok) {
+        setRows(Array.isArray(r.data?.missions) ? r.data.missions : []);
+        setUntilMonth(Number(r.data?.until_month) || 12);
+      }
+      else if (r.status === 403 || r.status === 503) setHidden(true);
+      else setError(r.error);
+      setLoading(false);
+    });
+    return () => { alive = false; };
+  }, [year]);
+
+  if (hidden) return null;
+
+  const yearOptions = Array.from(new Set([new Date().getFullYear() - 1, new Date().getFullYear(), ...years.map(y => Number(y.year))]))
+    .filter(n => Number.isFinite(n)).sort((a, b) => a - b);
+  const meses = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+  return (
+    <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Providência (Benfeitor da Paz)</h3>
+          <p className="text-[11px] text-slate-400 font-bold">Meta × realizado de janeiro a {meses[untilMonth - 1] || 'dez'} de {year}</p>
+        </div>
+        <select value={year} onChange={e => setYear(Number(e.target.value))} className="text-xs font-bold px-2 py-1 rounded-lg border border-slate-200 bg-white">
+          {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
+        </select>
+      </div>
+      {loading && <p className="text-xs text-slate-400 font-bold">Carregando dados do Benfeitor da Paz…</p>}
+      {error && <p className="text-xs text-amber-600 font-bold">{error}</p>}
+      {!loading && !error && rows.length === 0 && (
+        <p className="text-xs text-slate-400 font-bold">Nenhuma missão do Benfeitor da Paz corresponde às suas missões no PA (o vínculo é pelo nome da missão).</p>
+      )}
+      {!loading && rows.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="text-[10px] uppercase tracking-widest text-slate-400">
+                <th className="py-2 pr-4 font-black">Missão</th>
+                <th className="py-2 pr-4 font-black text-right">CAL/OBRA meta</th>
+                <th className="py-2 pr-4 font-black text-right">CAL/OBRA recebido</th>
+                <th className="py-2 pr-4 font-black text-right">%</th>
+                <th className="py-2 pr-4 font-black text-right">Benfeitor meta</th>
+                <th className="py-2 pr-4 font-black text-right">Benfeitor realizado</th>
+                <th className="py-2 pr-4 font-black text-right">%</th>
+                <th className="py-2 font-black text-right">Benfeitores ativos</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.mission_name} className="border-t border-slate-50">
+                  <td className="py-2 pr-4 font-bold text-slate-700">
+                    {r.mission_name}
+                    {!r.pa_mission_id && <span className="ml-2 text-[9px] font-black uppercase text-amber-600">sem missão no PA</span>}
+                  </td>
+                  <td className="py-2 pr-4 text-right font-bold text-slate-600">{brl(r.cal_obra_meta)}</td>
+                  <td className="py-2 pr-4 text-right font-bold text-slate-600">{brl(r.cal_obra_realizado)}</td>
+                  <td className="py-2 pr-4 text-right font-black text-brand-600">{pctOf(r.cal_obra_realizado, r.cal_obra_meta)}</td>
+                  <td className="py-2 pr-4 text-right font-bold text-slate-600">{brl(r.benfeitor_meta)}</td>
+                  <td className="py-2 pr-4 text-right font-bold text-slate-600">{brl(r.benfeitor_realizado)}</td>
+                  <td className="py-2 pr-4 text-right font-black text-brand-600">{pctOf(r.benfeitor_realizado, r.benfeitor_meta)}</td>
+                  <td className="py-2 text-right font-bold text-slate-600">{r.benfeitores_ativos}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="text-[10px] text-slate-400 font-bold">CAL/OBRA recebido soma os valores de 10% e 5% dos lançamentos CB; Benfeitor realizado soma as benfeitorias em dinheiro. Só totais, sem dados de pessoas.</p>
+    </div>
+  );
+}
+
 function WopMembersPanel({ onCreate }: { onCreate: (m: WopMember) => void }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -9130,6 +9245,8 @@ function DashboardView({
       {isCoordinator && <WopIndicatorsCard />}
 
       {isCoordinator && <PoBudgetCard actions={actions} missions={missions} years={years} />}
+
+      {isCoordinator && <BenfeitorProvidenciaCard years={years} />}
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm hover:shadow-md transition-all">
