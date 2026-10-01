@@ -860,19 +860,8 @@ export default function App() {
       }
 
       if (!userRecord) {
-        if (normalizedEmail === 'barbosma1@gmail.com') {
-          const { error: insertError } = await supabase.from('users').insert({
-            id: authId,
-            auth_id: authId,
-            name: 'Administrador Principal',
-            email: normalizedEmail,
-            role: 'admin',
-            mission_id: null,
-            is_mission_responsible: true,
-            created_at: new Date().toISOString()
-          });
-          if (insertError) handleDatabaseError(insertError, OperationType.CREATE, 'users');
-        } else {
+        // Perfil novo é sempre 'user' (o banco força); papéis só via código (RPC) ou admin
+        {
           // New user sign up - check if already in table from handleSignUp
           // If not in table, they might have signed up via open registration
           // Let's ensure they have a profile
@@ -891,6 +880,18 @@ export default function App() {
           const { error: updateError } = await supabase.from('users').update({ auth_id: authId }).eq('id', userRecord.id);
           if (updateError) handleDatabaseError(updateError, OperationType.UPDATE, `users/${userRecord.id}`);
         }
+      }
+
+      // Código de acesso informado no cadastro sem sessão (confirmação de e-mail)
+      try {
+        const pendingCode = localStorage.getItem('pa_pending_access_code');
+        if (pendingCode) {
+          localStorage.removeItem('pa_pending_access_code');
+          const { data: pendingRes } = await supabase.rpc('pa_redeem_access_code', { p_code: pendingCode });
+          if (pendingRes?.success) window.location.reload();
+        }
+      } catch (e) {
+        console.error('Erro ao aplicar código pendente:', e);
       }
     } catch (error) {
       console.error("Error checking authorization:", error);
@@ -1031,15 +1032,15 @@ export default function App() {
 
   const isAdmin = useMemo(() => {
     if (!userEmail) return false;
-    const email = userEmail.toLowerCase().trim();
-    const emailLower = email?.toLowerCase().trim();
-    return emailLower === 'barbosma1@gmail.com' || currentUser?.role === 'admin';
+    // Fonte de verdade: role no banco (RLS/triggers garantem que não é forjável)
+    return currentUser?.role === 'admin';
   }, [currentUser, userEmail]);
 
   const isPrimaryAdmin = useMemo(() => {
     const emailLower = userEmail?.toLowerCase().trim();
-    return emailLower === 'barbosma1@gmail.com';
-  }, [userEmail]);
+    // Apenas cosmético: exige admin no banco; o e-mail sozinho não concede nada
+    return isAdmin && emailLower === 'barbosma1@gmail.com';
+  }, [isAdmin, userEmail]);
   
   const isCoordinator = useMemo(() => {
     return isAdmin || isPrimaryAdmin || 
@@ -1175,9 +1176,6 @@ export default function App() {
   const isAuthorizedUser = useMemo(() => {
     if (!userEmail) return false;
     const email = userEmail.toLowerCase().trim();
-    
-    // Admin primário é sempre autorizado
-    if (email === 'barbosma1@gmail.com') return true;
     
     // Se temos o e-mail mas o banco ainda está carregando, 
     // assumimos que é autorizado por enquanto para não travar na tela de login
@@ -1575,40 +1573,14 @@ export default function App() {
       const user = session?.user;
       if (!user) throw new Error('Sessão expirada. Faça login novamente.');
 
-      const { data: codeDataJson, error: codeError } = await supabase
-        .from('access_codes')
-        .select('*')
-        .eq('code', accessCodeInput.toUpperCase().trim())
-        .single();
-
-      if (codeError || !codeDataJson) {
-        setAlertModal({ title: 'Código Inválido', message: 'Este código de acesso não existe ou expirou.' });
-        return;
-      }
-
-      const codeData = codeDataJson as AccessCode;
-      if (codeData.current_uses >= codeData.max_uses) {
-        setAlertModal({ title: 'Código Expirado', message: 'Este código de acesso já atingiu o limite de usos.' });
-        return;
-      }
-
-      // Create user profile
-      const { error: insertError } = await supabase.from('users').insert({
-        id: user.id,
-        name: user.user_metadata?.full_name || user.email?.split('@')[0] || 'Novo Usuário',
-        email: user.email,
-        role: codeData.role,
-        regional_id: codeData.regional_id,
-        mission_id: codeData.mission_id,
-        sector_id: codeData.sector_id,
-        created_at: new Date().toISOString()
+      const { data: rpcData, error: rpcError } = await supabase.rpc('pa_redeem_access_code', {
+        p_code: accessCodeInput.toUpperCase().trim()
       });
-      if (insertError) throw insertError;
-      
-      // Update code uses
-      await supabase.from('access_codes').update({
-        current_uses: codeData.current_uses + 1
-      }).eq('id', codeData.id);
+      if (rpcError) throw rpcError;
+      if (!rpcData?.success) {
+        setAlertModal({ title: 'Código Inválido', message: rpcData?.message || 'Este código de acesso não existe ou expirou.' });
+        return;
+      }
 
       setAccessCodeInput('');
       setAlertModal({ title: 'Sucesso', message: 'Cadastro concluído com sucesso!' });
@@ -1633,49 +1605,23 @@ export default function App() {
 
     setLoading(true);
     try {
-      const { data: codeDataJson, error: codeError } = await supabase
-        .from('access_codes')
-        .select('*')
-        .eq('code', accessCodeInput.toUpperCase().trim())
-        .single();
-
-      if (codeError || !codeDataJson) {
-        setAlertModal({ title: 'Código Inválido', message: 'Código de acesso inválido ou expirado.' });
+      const { data: rpcData, error: rpcError } = await supabase.rpc('pa_redeem_access_code', {
+        p_code: accessCodeInput.toUpperCase().trim()
+      });
+      if (rpcError) throw rpcError;
+      if (!rpcData?.success) {
+        setAlertModal({ title: 'Código Inválido', message: rpcData?.message || 'Código de acesso inválido ou expirado.' });
         return;
       }
-
-      const codeData = codeDataJson as AccessCode;
-      if (codeData.current_uses >= codeData.max_uses) {
-        setAlertModal({ title: 'Código Expirado', message: 'Este código de acesso já atingiu o limite de usos.' });
-        return;
-      }
-
-      // Update user profile with new permissions from the code
-      const { error: updateError } = await supabase
-        .from('users')
-        .update({
-          role: codeData.role,
-          regional_id: codeData.regional_id,
-          mission_id: codeData.mission_id,
-          sector_id: codeData.sector_id
-        })
-        .eq('id', currentUser.id);
-
-      if (updateError) throw updateError;
-      
-      // Update code usages
-      await supabase.from('access_codes').update({
-        current_uses: codeData.current_uses + 1
-      }).eq('id', codeData.id);
 
       setAccessCodeInput('');
       setAlertModal({ 
         title: 'Código Ativado!', 
         message: `Seu acesso foi atualizado para: ${
-          codeData.role === 'admin' ? 'Administrador' : 
-          codeData.role === 'regional_coordinator' ? 'Coordenador Regional' :
-          codeData.role === 'mission_coordinator' ? 'Coordenador de Missão' :
-          codeData.role === 'sector_coordinator' ? 'Coordenador de Setor' : 'Usuário'
+          rpcData.role === 'admin' ? 'Administrador' : 
+          rpcData.role === 'regional_coordinator' ? 'Coordenador Regional' :
+          rpcData.role === 'mission_coordinator' ? 'Coordenador de Missão' :
+          rpcData.role === 'sector_coordinator' ? 'Coordenador de Setor' : 'Usuário'
         }.` 
       });
       
@@ -1695,44 +1641,12 @@ export default function App() {
     e.preventDefault();
     setLoading(true);
     try {
-      let role = 'user';
-      let mission_id = null;
-      let regional_id = null;
-      let sector_id = null;
+      const emailNormalized = loginEmail.toLowerCase().trim();
+      const accessCode = accessCodeInput.toUpperCase().trim();
 
-      // Optional Access Code Validation
-      if (accessCodeInput.trim()) {
-        const { data: codeDataJson, error: codeError } = await supabase
-          .from('access_codes')
-          .select('*')
-          .eq('code', accessCodeInput.toUpperCase().trim())
-          .single();
-
-        if (codeDataJson) {
-          const codeData = codeDataJson as AccessCode;
-          if (codeData.current_uses < codeData.max_uses) {
-            role = codeData.role;
-            mission_id = codeData.mission_id;
-            regional_id = codeData.regional_id;
-            sector_id = codeData.sector_id;
-            
-            // Update code usage
-            await supabase.from('access_codes').update({
-              current_uses: codeData.current_uses + 1
-            }).eq('id', codeData.id);
-          }
-        }
-      }
-
-      // Hardcoded Admin Override
-      const emailLower = loginEmail.toLowerCase().trim();
-      if (emailLower === 'barbosma1@gmail.com') {
-        role = 'admin';
-      }
-
-      // 2. Auth Sign Up
+      // 1. Auth Sign Up (papel/escopo nunca vêm do cliente)
       const { data, error: signUpError } = await supabase.auth.signUp({
-        email: loginEmail.toLowerCase().trim(),
+        email: emailNormalized,
         password: loginPassword,
         options: {
           data: {
@@ -1744,37 +1658,42 @@ export default function App() {
       if (signUpError) throw signUpError;
       if (!data.user) throw new Error('Falha ao criar usuário. Tente outro e-mail.');
 
-      // 3. Create profile in 'users' table
-      // First check if user already exists to avoid PK violation on upsert
-      const { data: existingUser } = await supabase.from('users').select('id').eq('email', loginEmail.toLowerCase().trim()).maybeSingle();
-      
-      const profileData: any = {
-        auth_id: data.user.id,
-        name: registerName || loginEmail.split('@')[0],
-        email: loginEmail.toLowerCase().trim(),
-        role: role,
-        regional_id: regional_id,
-        mission_id: mission_id,
-        sector_id: sector_id,
-        is_mission_responsible: role === 'admin',
-        created_at: new Date().toISOString()
-      };
+      let codeMessage = '';
+      if (data.session) {
+        // 2. Perfil (o banco força role='user' e escopo vazio)
+        const { error: profileError } = await supabase.from('users').insert({
+          id: data.user.id,
+          auth_id: data.user.id,
+          name: registerName || emailNormalized.split('@')[0],
+          email: emailNormalized
+        });
 
-      if (!existingUser) {
-        profileData.id = data.user.id;
-      }
+        if (profileError) {
+          if ((profileError as any).code === '23505') {
+            // Perfil pré-cadastrado por um admin: apenas vincula ao login
+            await supabase.from('users').update({ auth_id: data.user.id }).eq('email', emailNormalized);
+          } else {
+            console.error('Erro ao criar perfil:', profileError);
+            handleDatabaseError(profileError, OperationType.CREATE, 'users');
+            return;
+          }
+        }
 
-      const { error: profileError } = await supabase.from('users').upsert(profileData, { onConflict: 'email' });
-
-      if (profileError) {
-        console.error('Erro ao criar perfil:', profileError);
-        handleDatabaseError(profileError, OperationType.CREATE, 'users');
-        return;
+        // 3. Código de acesso: validado e aplicado somente pelo banco (RPC)
+        if (accessCode) {
+          const { data: rpcData, error: rpcError } = await supabase.rpc('pa_redeem_access_code', { p_code: accessCode });
+          if (rpcError || !rpcData?.success) {
+            codeMessage = ' Porém o código de acesso não foi aplicado: ' + (rpcData?.message || 'tente novamente em "Meu Perfil".');
+          }
+        }
+      } else if (accessCode) {
+        // Sem sessão (e-mail ainda não confirmado): o código é aplicado no 1º login
+        try { localStorage.setItem('pa_pending_access_code', accessCode); } catch {}
       }
 
       setAlertModal({ 
         title: 'Sucesso!', 
-        message: 'Conta criada com sucesso. Agora você pode entrar no sistema.' 
+        message: 'Conta criada com sucesso. Agora você pode entrar no sistema.' + codeMessage
       });
       setIsSignUpMode(false);
     } catch (error: any) {
@@ -5871,7 +5790,7 @@ export default function App() {
                     // Create profile if it doesn't exist (e.g. for the main admin)
                     const newUser = {
                       ...data,
-                      role: (userEmail === 'barbosma1@gmail.com') ? 'admin' : 'user',
+                      role: 'user',
                       mission_id: null,
                       is_mission_responsible: false
                     };
