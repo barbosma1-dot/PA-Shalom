@@ -2,6 +2,7 @@ import { createClient } from "@supabase/supabase-js";
 
 export interface Env {
   VITE_SUPABASE_URL?: string;
+  VITE_SUPABASE_ANON_KEY?: string;
   SUPABASE_SERVICE_ROLE_KEY?: string;
 }
 
@@ -16,7 +17,18 @@ export function getAdminSupabase(env: Env) {
   });
 }
 
-export async function checkAdmin(request: Request, env: Env) {
+// Cliente que age COMO o chamador (JWT dele): é nele que as funções
+// pa_can_manage_user / pa_can_assign_scope decidem a autoridade.
+export function getCallerSupabase(env: Env, token: string) {
+  return createClient(env.VITE_SUPABASE_URL || "", env.VITE_SUPABASE_ANON_KEY || "", {
+    auth: { autoRefreshToken: false, persistSession: false },
+    global: { headers: { Authorization: `Bearer ${token}` } }
+  });
+}
+
+// Autentica o chamador (qualquer usuário logado). A autorização por alvo/escopo
+// é feita pelo handler via RPC no banco (fonte de verdade).
+export async function checkManager(request: Request, env: Env) {
   const authHeader = request.headers.get("authorization");
   if (!authHeader) {
     return { error: "No authorization header", status: 401 };
@@ -30,18 +42,24 @@ export async function checkAdmin(request: Request, env: Env) {
     return { error: "Invalid token", status: 401 };
   }
 
-  // Check role in public.users
-  const { data: userData, error: userError } = await adminSupabase
+  return { user, adminSupabase, callerSupabase: getCallerSupabase(env, token) };
+}
+
+export async function checkAdmin(request: Request, env: Env) {
+  const result = await checkManager(request, env);
+  if ("error" in result) return result;
+
+  const { data: userData, error: userError } = await result.adminSupabase
     .from("users")
     .select("role")
-    .eq("id", user.id)
+    .eq("id", result.user.id)
     .single();
 
   if (userError || !userData || userData.role !== "admin") {
     return { error: "Not authorized as admin", status: 403 };
   }
 
-  return { user, adminSupabase };
+  return result;
 }
 
 export function jsonResponse(data: any, status = 200) {
