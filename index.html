@@ -6,35 +6,16 @@
     <title>PA Shalom</title>
     <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#032756" />
+    <link rel="icon" type="image/png" sizes="64x64" href="/icons/favicon-64.png" />
     <link rel="icon" type="image/webp" href="/brand/mark.webp" />
+    <meta name="description" content="Sistema de gestão estratégica PA Shalom" />
+    <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="PA Shalom" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <script>
       (function() {
-        // Proactive Service Worker and Cache cleanup to prevent offline-first hijack in development
-        if ('serviceWorker' in navigator) {
-          navigator.serviceWorker.getRegistrations().then(function(registrations) {
-            if (registrations.length > 0) {
-              console.log('Unregistering active service workers to fix cache hijacking...');
-              for (var i = 0; i < registrations.length; i++) {
-                registrations[i].unregister();
-              }
-              if ('caches' in window) {
-                caches.keys().then(function(names) {
-                  for (var name of names) {
-                    caches.delete(name);
-                  }
-                });
-              }
-              setTimeout(function() {
-                window.location.reload();
-              }, 400);
-            }
-          });
-        }
-
         function showFatalError(title, msg, stack) {
           console.error("FATAL:", title, msg, stack);
           var interval = setInterval(function() {

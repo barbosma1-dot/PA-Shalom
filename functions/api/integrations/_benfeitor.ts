@@ -102,7 +102,7 @@ export async function benfeitorProvidencia(
   const untilMonth = year === today.year ? today.month : 12;
 
   const r = await callBenfeitorRpc(env, "benfeitor_integration_providencia", { p_year: year, p_until_month: untilMonth }, fetchImpl);
-  if (!r.ok) return { status: r.status, body: { error: r.error } };
+  if (r.ok === false) return { status: r.status, body: { error: r.error } };
 
   const missions = (Array.isArray(r.data) ? r.data : [])
     .filter((m: any) => m && (isAdmin || paByName.has(missionKey(m.mission_name))))

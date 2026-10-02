@@ -4,6 +4,9 @@ import { fileURLToPath } from "url";
 import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 import { createClient } from "@supabase/supabase-js";
+import { wopResource } from "./functions/api/integrations/_wop";
+import { poBudget } from "./functions/api/integrations/_po";
+import { benfeitorProvidencia } from "./functions/api/integrations/_benfeitor";
 
 dotenv.config();
 
@@ -146,6 +149,39 @@ async function startServer() {
     }
 
     res.json({ user: authUser.user });
+  });
+
+  // Integração Wop (somente leitura); a mesma lógica roda nas Functions do Cloudflare.
+  app.get("/api/integrations/wop/:resource", checkManager, async (req, res) => {
+    const resource = req.params.resource;
+    if (resource !== "members" && resource !== "indicators") {
+      return res.status(404).json({ error: "Not found" });
+    }
+    const out = await wopResource(
+      resource,
+      { userId: res.locals.user.id, caller: res.locals.caller, admin: adminSupabase },
+      process.env as any
+    );
+    res.status(out.status).json(out.body);
+  });
+
+  // Integrações PO e Benfeitor da Paz (somente leitura); mesma lógica das Functions do Cloudflare.
+  app.get("/api/integrations/po/budget", checkManager, async (req, res) => {
+    const out = await poBudget(
+      { userId: res.locals.user.id, caller: res.locals.caller, admin: adminSupabase },
+      process.env as any,
+      typeof req.query.year === "string" ? req.query.year : null
+    );
+    res.status(out.status).json(out.body);
+  });
+
+  app.get("/api/integrations/benfeitor/providencia", checkManager, async (req, res) => {
+    const out = await benfeitorProvidencia(
+      { userId: res.locals.user.id, caller: res.locals.caller, admin: adminSupabase },
+      process.env as any,
+      typeof req.query.year === "string" ? req.query.year : null
+    );
+    res.status(out.status).json(out.body);
   });
 
   app.get("/api/health", (req, res) => {

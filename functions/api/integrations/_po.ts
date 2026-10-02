@@ -80,7 +80,7 @@ export async function poBudget(
 
   const year = parseYear(yearParam, now);
   const r = await callPoRpc(env, "po_integration_budget", { p_year: year }, fetchImpl);
-  if (!r.ok) return { status: r.status, body: { error: r.error } };
+  if (r.ok === false) return { status: r.status, body: { error: r.error } };
 
   const missions = (Array.isArray(r.data) ? r.data : [])
     .filter((m: any) => m && (isAdmin || paByName.has(normalizeName(m.mission_name))))

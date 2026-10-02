@@ -2,8 +2,10 @@ import {StrictMode, Component, ErrorInfo, ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { registerServiceWorker } from './lib/pwa';
 
 console.log('Main.tsx loading...');
+registerServiceWorker();
 
 // Global uncaught error display helper
 function showErrorOnScreen(title: string, message: string, stack?: string) {

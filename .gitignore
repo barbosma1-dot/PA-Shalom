@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Segredos e dumps de banco: nunca versionar
+db_dump*.json
+*.dump
+*.sql.bak

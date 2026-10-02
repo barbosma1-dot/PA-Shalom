@@ -89,7 +89,7 @@ export async function wopResource(
 
   if (resource === "members") {
     const r = await callWopRpc(env, "wop_integration_members", {}, fetchImpl);
-    if (!r.ok) return { status: r.status, body: { error: r.error } };
+    if (r.ok === false) return { status: r.status, body: { error: r.error } };
     const rows: any[] = (Array.isArray(r.data) ? r.data : []).filter(
       (m) => m && typeof m.email === "string" && m.email && (isAdmin || inScope(m.mission_name))
     );
@@ -112,7 +112,7 @@ export async function wopResource(
   }
 
   const r = await callWopRpc(env, "wop_integration_indicators", { p_days: 30 }, fetchImpl);
-  if (!r.ok) return { status: r.status, body: { error: r.error } };
+  if (r.ok === false) return { status: r.status, body: { error: r.error } };
   const missions = (Array.isArray(r.data) ? r.data : [])
     .filter((m: any) => m && (isAdmin || inScope(m.mission_name)))
     .map((m: any) => ({

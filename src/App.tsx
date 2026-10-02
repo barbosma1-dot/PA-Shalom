@@ -60,6 +60,8 @@ import {
 } from 'recharts';
 import { supabase } from './lib/supabase';
 import { BrandMark, BrandLogo } from './brand';
+import { readSsoFromUrl } from './lib/ssoUrl';
+import { showLocalNotification } from './lib/pwa';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 
 // import { api } from './services/api';
@@ -173,26 +175,6 @@ enum OperationType {
   GET = 'get',
   WRITE = 'write',
 }
-
-interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId: string | undefined;
-    email: string | null | undefined;
-    emailVerified: boolean | undefined;
-    isAnonymous: boolean | undefined;
-    tenantId: string | null | undefined;
-    providerInfo: {
-      providerId: string;
-      displayName: string | null;
-      email: string | null;
-      photoUrl: string | null;
-    }[];
-  }
-}
-
 
 function SearchableSelect({ 
   options, 
@@ -451,10 +433,7 @@ export default function App() {
     const permission = await Notification.requestPermission();
     setNotificationPermission(permission);
     if (permission === 'granted') {
-      new Notification('PA Shalom', {
-        body: 'Notificações ativadas com sucesso!',
-        icon: '/icons/icon-192.png'
-      });
+      await showLocalNotification('PA Shalom', { body: 'Notificações ativadas com sucesso!' });
     }
   };
 
@@ -603,24 +582,21 @@ export default function App() {
         });
       }
 
-      // Detecção manual de tokens na URL (Redirect do Google ou SSO do Portal Shalom)
-      // Essencial quando o onAuthStateChange demora ou para SSO direto
+      // Tokens do Redirect do Google ou do SSO do Portal Shalom: lidos SÓ do fragmento (#).
+      // Token na query string (?) é ignorado e removido da URL (Tarefa 11).
       let access_token: string | null = null;
       let refresh_token: string | null = null;
 
       try {
-        const urlObj = new URL(window.location.href);
-        // 1. Tentar ler da query string (search)
-        access_token = urlObj.searchParams.get('access_token');
-        refresh_token = urlObj.searchParams.get('refresh_token');
-
-        // 2. Tentar ler do hash (alguns clientes mandam no hash)
-        if (!access_token || !refresh_token) {
-          const hashStr = urlObj.hash.startsWith('#') ? urlObj.hash.substring(1) : urlObj.hash;
-          // Pode conter parâmetros após um path, ex: #/route?access_token=XXX
-          const hashParams = new URLSearchParams(hashStr.includes('?') ? hashStr.split('?')[1] : hashStr);
-          access_token = hashParams.get('access_token') || access_token;
-          refresh_token = hashParams.get('refresh_token') || refresh_token;
+        const sso = readSsoFromUrl(window.location.href);
+        access_token = sso.access_token;
+        refresh_token = sso.refresh_token;
+        if (sso.cleanHref) {
+          // Limpa a URL antes de qualquer chamada de rede, mesmo que o login falhe.
+          window.history.replaceState(window.history.state, '', sso.cleanHref);
+          addToLog(sso.ignoredQueryTokens
+            ? '⚠️ Token na query string ignorado e removido da URL (o SSO deve enviar no fragmento #).'
+            : '🧹 Parâmetros de token removidos da URL.');
         }
       } catch (e) {
         addToLog('Erro ao analisar URL de SSO.');
@@ -634,43 +610,6 @@ export default function App() {
             const email = data.session.user.email?.toLowerCase().trim();
             addToLog(`✅ Sessão SSO ativa via URL: ${email}`);
             setUserEmail(email || null);
-            
-            // Limpa a URL usando history.replaceState para remover os tokens sem recarregar
-            try {
-              const cleanUrl = new URL(window.location.href);
-              cleanUrl.searchParams.delete('access_token');
-              cleanUrl.searchParams.delete('refresh_token');
-              
-              if (cleanUrl.hash) {
-                const hashStr = cleanUrl.hash.startsWith('#') ? cleanUrl.hash.substring(1) : cleanUrl.hash;
-                if (hashStr.includes('access_token=') || hashStr.includes('refresh_token=')) {
-                  if (hashStr.includes('?')) {
-                    const [path, query] = hashStr.split('?');
-                    const hashParams = new URLSearchParams(query);
-                    hashParams.delete('access_token');
-                    hashParams.delete('refresh_token');
-                    const newQuery = hashParams.toString();
-                    cleanUrl.hash = newQuery ? `${path}?${newQuery}` : path;
-                  } else {
-                    const hashParams = new URLSearchParams(hashStr);
-                    hashParams.delete('access_token');
-                    hashParams.delete('refresh_token');
-                    const newHash = hashParams.toString();
-                    cleanUrl.hash = newHash ? `#${newHash}` : '';
-                  }
-                }
-              }
-              
-              let newUrlString = cleanUrl.toString();
-              if (newUrlString.endsWith('#')) {
-                newUrlString = newUrlString.slice(0, -1);
-              }
-              window.history.replaceState(window.history.state, '', newUrlString);
-              addToLog('🧹 Parâmetros de token de SSO limpos da URL.');
-            } catch (cleanupErr) {
-              console.error('Erro ao limpar URL:', cleanupErr);
-              window.location.hash = '';
-            }
           } else {
             addToLog(`❌ Falha ao autenticar sessão SSO: ${error?.message || 'Erro desconhecido'}`);
           }
@@ -747,7 +686,7 @@ export default function App() {
         fetchAllData();
 
         // SYNC PARA O OPENER SE FOR POPUP - CRITICAL FIX
-        if (window.opener && window.opener !== window) {
+        if (window.name === 'google-login' && window.opener && window.opener !== window) {
            console.log('Popup detectado: Enviando sessão para a janela principal...');
            try {
              window.opener.postMessage({ 
@@ -756,10 +695,10 @@ export default function App() {
                  access_token: session.access_token,
                  refresh_token: session.refresh_token
                }
-             }, '*'); // Usando '*' temporariamente para garantir entrega em múltiplos domínios de dev
+             }, window.location.origin); // Só a própria origem do PA recebe a sessão
              
              // Enviar também um sinal de sucesso simples
-             window.opener.postMessage({ type: 'SUPABASE_AUTH_SUCCESS' }, '*');
+             window.opener.postMessage({ type: 'SUPABASE_AUTH_SUCCESS' }, window.location.origin);
              
              console.log('Mensagens enviadas. Sincronização concluída.');
              // Removido o window.close() automático para permitir que o app inicie nesta aba se desejado
@@ -792,6 +731,8 @@ export default function App() {
     window.addEventListener('hashchange', hashHandler);
 
     const msgHandler = async (e: MessageEvent) => {
+      // Sessão só é aceita da própria origem do PA (popup de login); outras origens são ignoradas
+      if (e.origin !== window.location.origin) return;
       // Log para debug de comunicação entre janelas
       if (e.data?.type === 'SUPABASE_SESSION_SYNC' || e.data?.type === 'SUPABASE_AUTH_SUCCESS') {
         console.log('Mensagem recebida do popup:', e.data.type, 'Origin:', e.origin);
@@ -2891,8 +2832,8 @@ export default function App() {
                        window.opener.postMessage({ 
                          type: 'SUPABASE_SESSION_SYNC', 
                          session: { access_token: session.access_token, refresh_token: session.refresh_token } 
-                       }, '*');
-                       window.opener.postMessage({ type: 'SUPABASE_AUTH_SUCCESS' }, '*');
+                       }, window.location.origin);
+                       window.opener.postMessage({ type: 'SUPABASE_AUTH_SUCCESS' }, window.location.origin);
                      }
                    }
                 });
@@ -8500,7 +8441,7 @@ function WopIndicatorsCard() {
     let alive = true;
     fetchWop('indicators').then(r => {
       if (!alive) return;
-      if (r.ok) setRows(Array.isArray(r.data?.missions) ? r.data.missions : []);
+      if (r.ok === true) setRows(Array.isArray(r.data?.missions) ? r.data.missions : []);
       else if (r.status === 403 || r.status === 503) setHidden(true);
       else setError(r.error);
       setLoading(false);
@@ -8606,7 +8547,7 @@ function PoBudgetCard({ actions, missions, years }: { actions: Action[], mission
     setError(null);
     fetchPoBudget(year).then(r => {
       if (!alive) return;
-      if (r.ok) setRows(Array.isArray(r.data?.missions) ? r.data.missions : []);
+      if (r.ok === true) setRows(Array.isArray(r.data?.missions) ? r.data.missions : []);
       else if (r.status === 403 || r.status === 503) setHidden(true);
       else setError(r.error);
       setLoading(false);
@@ -8734,7 +8675,7 @@ function BenfeitorProvidenciaCard({ years }: { years: Year[] }) {
     setError(null);
     fetchBenfeitorProvidencia(year).then(r => {
       if (!alive) return;
-      if (r.ok) {
+      if (r.ok === true) {
         setRows(Array.isArray(r.data?.missions) ? r.data.missions : []);
         setUntilMonth(Number(r.data?.until_month) || 12);
       }
@@ -8817,7 +8758,7 @@ function WopMembersPanel({ onCreate }: { onCreate: (m: WopMember) => void }) {
     let alive = true;
     fetchWop('members').then(r => {
       if (!alive) return;
-      if (r.ok) setMembers(Array.isArray(r.data?.members) ? r.data.members : []);
+      if (r.ok === true) setMembers(Array.isArray(r.data?.members) ? r.data.members : []);
       else if (r.status === 503) setError('A integração com o Wop ainda não está configurada neste ambiente.');
       else setError(r.error);
       setLoading(false);
