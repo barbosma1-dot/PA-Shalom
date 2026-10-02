@@ -34,7 +34,17 @@ export async function checkManager(request: Request, env: Env) {
     return { error: "No authorization header", status: 401 };
   }
 
+  if (!env.VITE_SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY || !env.VITE_SUPABASE_ANON_KEY) {
+    return {
+      error: "Servidor sem configuração: defina VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY e SUPABASE_SERVICE_ROLE_KEY no Cloudflare Pages.",
+      status: 500
+    };
+  }
+
   const token = authHeader.split(" ")[1];
+  if (!token || token === "undefined" || token === "null") {
+    return { error: "Sessão ausente ou expirada. Saia e entre novamente.", status: 401 };
+  }
   const adminSupabase = getAdminSupabase(env);
   const { data: { user }, error } = await adminSupabase.auth.getUser(token);
 
