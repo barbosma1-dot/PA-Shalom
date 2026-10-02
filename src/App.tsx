@@ -439,6 +439,12 @@ export default function App() {
 
   const resetDatabase = async () => {
     if (!isAdmin) return;
+    // Confirmação forte: apagar tudo exige digitar a frase exata.
+    const typed = window.prompt('Para apagar TODOS os dados do PA, digite exatamente: APAGAR TUDO');
+    if (typed !== 'APAGAR TUDO') {
+      setAlertModal({ title: 'Cancelado', message: 'Frase de confirmação incorreta. Nada foi apagado.' });
+      return;
+    }
     
     const collectionsToClear = ['tasks', 'actions', 'goals', 'notifications', 'access_codes', 'missions', 'regionals', 'sectors'];
     
