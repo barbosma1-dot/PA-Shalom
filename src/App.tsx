@@ -8423,12 +8423,22 @@ type WopMissionIndicator = {
   window_days: number;
 };
 
+// Chamada autenticada às rotas /api: usa o token atual e, se o servidor responder 401
+// (token expirado), renova a sessão uma vez e tenta de novo.
+async function apiGetAuthed(url: string): Promise<Response> {
+  const call = async (token?: string | null) => fetch(url, { headers: { Authorization: `Bearer ${token || ''}` } });
+  const { data: { session } } = await supabase.auth.getSession();
+  let res = await call(session?.access_token);
+  if (res.status === 401) {
+    const { data: refreshed } = await supabase.auth.refreshSession();
+    if (refreshed?.session?.access_token) res = await call(refreshed.session.access_token);
+  }
+  return res;
+}
+
 async function fetchWop(resource: 'members' | 'indicators'): Promise<{ ok: true; data: any } | { ok: false; status: number; error: string }> {
   try {
-    const { data: { session } } = await supabase.auth.getSession();
-    const res = await fetch(`/api/integrations/wop/${resource}`, {
-      headers: { Authorization: `Bearer ${session?.access_token}` }
-    });
+    const res = await apiGetAuthed(`/api/integrations/wop/${resource}`);
     const body = await res.json().catch(() => ({} as any));
     if (!res.ok) return { ok: false, status: res.status, error: body?.error || 'Falha ao consultar o Wop.' };
     return { ok: true, data: body };
@@ -8526,10 +8536,7 @@ type PoMissionBudget = {
 
 async function fetchPoBudget(year: number): Promise<{ ok: true; data: any } | { ok: false; status: number; error: string }> {
   try {
-    const { data: { session } } = await supabase.auth.getSession();
-    const res = await fetch(`/api/integrations/po/budget?year=${year}`, {
-      headers: { Authorization: `Bearer ${session?.access_token}` }
-    });
+    const res = await apiGetAuthed(`/api/integrations/po/budget?year=${year}`);
     const body = await res.json().catch(() => ({} as any));
     if (!res.ok) return { ok: false, status: res.status, error: body?.error || 'Falha ao consultar o PO.' };
     return { ok: true, data: body };
@@ -8653,10 +8660,7 @@ type BenfeitorMissionRow = {
 
 async function fetchBenfeitorProvidencia(year: number): Promise<{ ok: true; data: any } | { ok: false; status: number; error: string }> {
   try {
-    const { data: { session } } = await supabase.auth.getSession();
-    const res = await fetch(`/api/integrations/benfeitor/providencia?year=${year}`, {
-      headers: { Authorization: `Bearer ${session?.access_token}` }
-    });
+    const res = await apiGetAuthed(`/api/integrations/benfeitor/providencia?year=${year}`);
     const body = await res.json().catch(() => ({} as any));
     if (!res.ok) return { ok: false, status: res.status, error: body?.error || 'Falha ao consultar o Benfeitor da Paz.' };
     return { ok: true, data: body };
