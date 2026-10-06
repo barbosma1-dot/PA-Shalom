@@ -6,6 +6,7 @@ import dotenv from "dotenv";
 import { createClient } from "@supabase/supabase-js";
 import { wopResource } from "./functions/api/integrations/_wop";
 import { poBudget } from "./functions/api/integrations/_po";
+import { poSync } from "./functions/api/integrations/_posync";
 import { benfeitorProvidencia } from "./functions/api/integrations/_benfeitor";
 
 dotenv.config();
@@ -171,6 +172,16 @@ async function startServer() {
       { userId: res.locals.user.id, caller: res.locals.caller, admin: adminSupabase },
       process.env as any,
       typeof req.query.year === "string" ? req.query.year : null
+    );
+    res.status(out.status).json(out.body);
+  });
+
+  // Tarefa 11b: sincronização com o feed do PO (mesma lógica da Function do Cloudflare).
+  app.post("/api/integrations/po/sync", checkManager, async (req, res) => {
+    const out = await poSync(
+      { userId: res.locals.user.id, admin: adminSupabase },
+      process.env as any,
+      { force: req.query.force === "1", full: req.query.full === "1" }
     );
     res.status(out.status).json(out.body);
   });
