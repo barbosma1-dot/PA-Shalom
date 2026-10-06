@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
-    "test": "tsx pwa.test.ts && tsx sso-url.test.ts"
+    "test": "tsx pwa.test.ts && tsx sso-url.test.ts && tsx posync.test.ts"
   },
   "dependencies": {
     "@google/genai": "^1.46.0",
