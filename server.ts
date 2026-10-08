@@ -181,7 +181,7 @@ async function startServer() {
     const out = await poSync(
       { userId: res.locals.user.id, admin: adminSupabase },
       process.env as any,
-      { force: req.query.force === "1", full: req.query.full === "1" }
+      { force: req.query.force === "1", full: req.query.full === "1", dry: req.query.dry === "1" }
     );
     res.status(out.status).json(out.body);
   });
