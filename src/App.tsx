@@ -1,4 +1,4 @@
-import { ThemeToggle, GoogleLogin } from './kit';
+import { ThemeToggle, GoogleLogin, Modal, ModalActions, LogoMenuButton } from './kit';
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { 
   Plus, 
@@ -36,7 +36,6 @@ import {
   CheckSquare,
   Clipboard as ClipboardIcon,
   ExternalLink,
-  Menu,
   X,
   Mail,
   LogOut,
@@ -60,7 +59,7 @@ import {
   Tooltip as RechartsTooltip 
 } from 'recharts';
 import { supabase } from './lib/supabase';
-import { BrandMark, BrandLogo } from './brand';
+import { BrandMark, BrandLogo, PA_LOGO_ROUND } from './brand';
 import { readSsoFromUrl } from './lib/ssoUrl';
 import { showLocalNotification } from './lib/pwa';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
@@ -3244,10 +3243,10 @@ export default function App() {
         
         <div className={`p-8 mb-4 relative z-10 ${isSidebarCollapsed ? 'flex justify-center' : ''}`}>
           {isSidebarCollapsed ? (
-            <BrandMark size={48} className="cursor-pointer" onClick={() => setIsSidebarCollapsed(false)} />
+            <LogoMenuButton src={PA_LOGO_ROUND} alt="PA Shalom" label="Expandir menu" expanded={false} onClick={() => setIsSidebarCollapsed(false)} />
           ) : (
             <div className="flex items-center gap-3">
-              <BrandMark size={44} />
+              <LogoMenuButton src={PA_LOGO_ROUND} alt="PA Shalom" label="Recolher menu" expanded={true} onClick={() => setIsSidebarCollapsed(true)} />
               <div>
                 <h1 className="text-xl font-display font-black text-white tracking-tight leading-none">PA SHALOM</h1>
                 <p className="text-[9px] text-brand-300 font-bold uppercase tracking-widest mt-1">Planejamento Estratégico</p>
@@ -3456,14 +3455,10 @@ export default function App() {
         <header className="bg-white/80 backdrop-blur-xl border-b border-slate-100 flex-shrink-0 z-40 sticky top-0">
           <div className="max-w-7xl mx-auto px-4 md:px-8 h-20 flex items-center justify-between">
             <div className="flex items-center gap-4">
-              <button 
-                onClick={() => setIsSidebarOpen(true)}
-                className="p-3 bg-slate-50 text-slate-600 rounded-2xl hover:bg-slate-100 transition-all lg:hidden active:scale-95"
-              >
-                <Menu className="w-6 h-6" />
-              </button>
+              <div className="lg:hidden">
+                <LogoMenuButton src={PA_LOGO_ROUND} alt="PA Shalom" onClick={() => setIsSidebarOpen(true)} expanded={isSidebarOpen} />
+              </div>
               <div className="flex items-center gap-4">
-                <BrandMark size={40} className="lg:hidden" />
                 <div>
                   <h2 className="text-xl font-display font-bold text-slate-900 tracking-tight">
                     {currentView === 'kanban' ? 'Quadro Kanban' : 
@@ -4554,26 +4549,16 @@ export default function App() {
       </div>
 
       {/* Modals */}
-      <AnimatePresence>
-        {editingAction && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm">
-            <motion.form 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              onSubmit={handleEditAction} 
-              className="bg-white p-8 rounded-[2rem] w-full max-w-lg space-y-6 max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-100"
-            >
-              <div className="flex items-center justify-between mb-2">
-                <div>
-                  <h2 className="text-2xl font-display font-bold text-slate-900 tracking-tight">Editar Ação</h2>
-                  <p className="text-slate-500 text-sm font-medium">Atualize as informações da ação estratégica.</p>
-                </div>
-                <button type="button" onClick={() => setEditingAction(null)} className="p-2 hover:bg-slate-50 rounded-xl text-slate-400 transition-colors">
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-
+      {editingAction && (
+        <Modal
+          open
+          onClose={() => setEditingAction(null)}
+          title="Editar Ação"
+          size="lg"
+          footer={<ModalActions onCancel={() => setEditingAction(null)} formId="pa-edit-action" confirmLabel="Salvar Alterações" loading={loading} />}
+        >
+          <form id="pa-edit-action" onSubmit={handleEditAction} className="space-y-5">
+            <p className="text-sm text-slate-500 font-medium -mt-1">Atualize as informações da ação estratégica.</p>
               <div className="space-y-4">
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider ml-1">Título da Ação</label>
@@ -4686,35 +4671,19 @@ export default function App() {
                   <input type="hidden" name="mission_id" value={editingAction.mission_id || currentUser?.mission_id || ''} />
                 )}
               </div>
+          </form>
+        </Modal>
+      )}
 
-              <div className="flex gap-3 pt-4">
-                <button type="submit" disabled={loading} className="flex-1 btn-primary shadow-xl shadow-brand-200 disabled:opacity-50 disabled:cursor-not-allowed">
-                  {loading ? 'Salvando...' : 'Salvar Alterações'}
-                </button>
-                <button type="button" onClick={() => setEditingAction(null)} className="px-8 py-3 font-bold text-slate-500 hover:text-slate-700 hover:bg-slate-50 rounded-2xl transition-all">Cancelar</button>
-              </div>
-            </motion.form>
-          </div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {isAddingTask !== null && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md">
-            <motion.form 
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              onSubmit={(e) => handleAddCustomTask(e, isAddingTask)} 
-              className="bg-white p-6 sm:p-8 rounded-3xl w-full max-w-2xl space-y-6 max-h-[95vh] overflow-y-auto custom-scrollbar shadow-2xl border border-slate-100"
-            >
-              <div className="flex items-center justify-between">
-                <h2 className="text-2xl font-black text-slate-900 tracking-tight">Nova Tarefa</h2>
-                <button type="button" onClick={() => setIsAddingTask(null)} className="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-all">
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-              
+      {isAddingTask !== null && (
+        <Modal
+          open
+          onClose={() => setIsAddingTask(null)}
+          title="Nova Tarefa"
+          size="lg"
+          footer={<ModalActions onCancel={() => setIsAddingTask(null)} formId="pa-add-task" confirmLabel="Criar Tarefa" loading={loading} />}
+        >
+          <form id="pa-add-task" onSubmit={(e) => handleAddCustomTask(e, isAddingTask)} className="space-y-5">
               <div className="space-y-1.5">
                 <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Título da Tarefa</label>
                 <input name="title" required className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 outline-none transition-all text-base font-bold text-slate-700 placeholder:text-slate-300" placeholder="O que precisa ser feito?" />
@@ -4858,55 +4827,19 @@ export default function App() {
                   </button>
                 </div>
               </div>
+          </form>
+        </Modal>
+      )}
 
-              <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-slate-100">
-                <button 
-                  type="submit" 
-                  disabled={loading} 
-                  onClick={() => {
-                    // Se houver algo digitado no input de novo item, adiciona antes de salvar
-                    if (newChecklistItemTitle.trim()) {
-                      const newItem = {
-                        id: Math.random().toString(36).substr(2, 9),
-                        title: newChecklistItemTitle.trim(),
-                        completed: false,
-                        date: new Date().toLocaleDateString('en-CA')
-                      };
-                      // Nota: O modalChecklist será atualizado mas como o setState é assíncrono,
-                      // precisaríamos de lógica extra aqui se quiséssemos garantir o salvamento imediato.
-                      // Por segurança, a função handleAddCustomTask deve lidar com isso ou o usuário clicar no Plus.
-                    }
-                  }}
-                  className="flex-[2] bg-brand-600 text-white py-4 rounded-2xl text-sm font-black uppercase tracking-[0.2em] shadow-xl shadow-brand-100 active:scale-[0.98] transition-all hover:bg-brand-700 disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {loading ? (
-                    <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  ) : 'Criar Tarefa'}
-                </button>
-                <button type="button" onClick={() => setIsAddingTask(null)} className="flex-1 px-6 py-4 text-slate-500 text-sm font-bold hover:bg-slate-50 rounded-2xl transition-all uppercase tracking-widest border border-transparent hover:border-slate-200">Cancelar</button>
-              </div>
-            </motion.form>
-          </div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {editingTask && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md">
-            <motion.form 
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              onSubmit={handleEditTask} 
-              className="bg-white p-6 sm:p-8 rounded-3xl w-full max-w-2xl space-y-6 max-h-[95vh] overflow-y-auto custom-scrollbar shadow-2xl border border-slate-100"
-            >
-              <div className="flex items-center justify-between">
-                <h2 className="text-2xl font-black text-slate-900 tracking-tight">Editar Tarefa</h2>
-                <button type="button" onClick={() => setEditingTask(null)} className="p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-xl transition-all">
-                  <X className="w-6 h-6" />
-                </button>
-              </div>
-
+      {editingTask && (
+        <Modal
+          open
+          onClose={() => setEditingTask(null)}
+          title="Editar Tarefa"
+          size="lg"
+          footer={<ModalActions onCancel={() => setEditingTask(null)} formId="pa-edit-task" confirmLabel="Salvar Alterações" loading={loading} />}
+        >
+          <form id="pa-edit-task" onSubmit={handleEditTask} className="space-y-5">
               <div className="space-y-1.5">
                 <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Título da Tarefa</label>
                 <input name="title" defaultValue={editingTask.title} required className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 outline-none transition-all text-base font-bold text-slate-700" placeholder="Título" />
@@ -5071,61 +5004,16 @@ export default function App() {
                   </button>
                 </div>
               </div>
+          </form>
+        </Modal>
+      )}
 
-              <div className="flex flex-col sm:flex-row gap-3 pt-4 border-t border-slate-100">
-                <button 
-                  type="submit" 
-                  disabled={loading} 
-                  className="flex-[2] bg-brand-600 text-white py-4 rounded-2xl text-sm font-black uppercase tracking-[0.2em] shadow-xl shadow-brand-100 active:scale-[0.98] transition-all hover:bg-brand-700 disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {loading ? (
-                    <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  ) : 'Salvar Alterações'}
-                </button>
-                <button type="button" onClick={() => setEditingTask(null)} className="flex-1 px-6 py-4 text-slate-500 text-sm font-bold hover:bg-slate-50 rounded-2xl transition-all uppercase tracking-widest border border-transparent hover:border-slate-200">Cancelar</button>
-              </div>
-            </motion.form>
-          </div>
-        )}
-
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {isChangingPassword && passwordModalTargetUser && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-blue-900/40 backdrop-blur-sm">
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              className="bg-white p-8 rounded-[2.5rem] w-full max-w-md space-y-6 shadow-2xl"
-            >
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 bg-amber-50 rounded-2xl flex items-center justify-center text-amber-600">
-                  <Key className="w-6 h-6" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-display font-black text-slate-900">Alterar Senha</h2>
-                  <p className="text-slate-500 text-xs font-medium">Usuário: {passwordModalTargetUser.name}</p>
-                </div>
-              </div>
-
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Nova Senha</label>
-                  <input 
-                    type="password" 
-                    value={newPasswordValue}
-                    onChange={(e) => setNewPasswordValue(e.target.value)}
-                    className="w-full px-6 py-4 bg-slate-50 border-2 border-transparent rounded-2xl text-sm font-bold text-slate-700 outline-none focus:bg-white focus:border-amber-500/20 transition-all shadow-inner" 
-                    placeholder="••••••••" 
-                    autoFocus
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-3 pt-2">
-                <button 
-                  onClick={async () => {
+      {isChangingPassword && passwordModalTargetUser && (
+        <Modal
+          open
+          onClose={() => { setIsChangingPassword(false); setPasswordModalTargetUser(null); }}
+          title="Alterar Senha"
+          footer={<ModalActions onCancel={() => { setIsChangingPassword(false); setPasswordModalTargetUser(null); }} confirmLabel="Confirmar Nova Senha" onConfirm={async () => {
                     if (newPasswordValue.length < 6) {
                       setAlertModal({ title: 'Erro', message: 'A senha deve ter pelo menos 6 caracteres.' });
                       return;
@@ -5155,34 +5043,34 @@ export default function App() {
                     } catch (error) {
                       setAlertModal({ title: 'Erro', message: error instanceof Error ? error.message : 'Falha ao alterar senha' });
                     }
-                  }}
-                  className="flex-[2] bg-amber-500 text-white py-4 rounded-2xl text-sm font-black uppercase tracking-[0.15em] shadow-xl shadow-amber-100 hover:bg-amber-600 active:scale-95 transition-all"
-                >
-                  Confirmar Nova Senha
-                </button>
-                <button 
-                  onClick={() => {
-                    setIsChangingPassword(false);
-                    setPasswordModalTargetUser(null);
-                  }} 
-                  className="flex-1 px-6 py-4 text-slate-500 text-sm font-bold hover:bg-slate-50 rounded-2xl transition-all uppercase tracking-widest"
-                >
-                  Cancelar
-                </button>
+                  }} />}
+        >
+          <p className="text-sm text-slate-500 font-medium mb-3">Usuário: {passwordModalTargetUser.name}</p>
+          <div className="space-y-4">
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Nova Senha</label>
+                  <input 
+                    type="password" 
+                    value={newPasswordValue}
+                    onChange={(e) => setNewPasswordValue(e.target.value)}
+                    className="w-full px-6 py-4 bg-slate-50 border-2 border-transparent rounded-2xl text-sm font-bold text-slate-700 outline-none focus:bg-white focus:border-amber-500/20 transition-all shadow-inner" 
+                    placeholder="••••••••" 
+                    autoFocus
+                  />
+                </div>
               </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+        </Modal>
+      )}
 
-      <AnimatePresence>
-        {isAddingUser && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-blue-900/40 backdrop-blur-sm">
-            <motion.form 
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              onSubmit={async (e) => {
+      {isAddingUser && (
+        <Modal
+          open
+          onClose={() => setIsAddingUser(false)}
+          title="Novo Usuário"
+          size="lg"
+          footer={<ModalActions onCancel={() => setIsAddingUser(false)} formId="pa-add-user" confirmLabel="Criar Conta" />}
+        >
+          <form id="pa-add-user" onSubmit={async (e) => {
                 e.preventDefault();
                 const formData = new FormData(e.currentTarget);
                 const data: any = {
@@ -5231,10 +5119,7 @@ export default function App() {
                 } catch (err) {
                   setAlertModal({ title: 'Erro', message: err instanceof Error ? err.message : 'Falha ao criar usuário' });
                 }
-              }} 
-              className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4"
-            >
-              <h2 className="text-xl font-bold">Novo Usuário</h2>
+              }} className="space-y-5">
               <div className="space-y-4 max-h-[80vh] overflow-y-auto pr-2">
                 <div className="flex justify-center mb-6">
                   <div className="relative">
@@ -5376,23 +5261,19 @@ export default function App() {
                   <label htmlFor="is_mission_responsible_new" className="text-xs font-bold text-blue-700">Responsável pela Missão</label>
                 </div>
               </div>
-              <div className="flex gap-2 pt-2">
-                <button type="submit" className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-bold">Criar Conta</button>
-                <button type="button" onClick={() => setIsAddingUser(false)} className="px-6 py-3 font-bold text-blue-400 hover:text-blue-600">Cancelar</button>
-              </div>
-            </motion.form>
-          </div>
-        )}
-      </AnimatePresence>
+          </form>
+        </Modal>
+      )}
 
-      <AnimatePresence>
-        {editingUser && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-blue-900/40 backdrop-blur-sm">
-            <motion.form 
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              onSubmit={async (e) => {
+      {editingUser && (
+        <Modal
+          open
+          onClose={() => setEditingUser(null)}
+          title="Editar Usuário"
+          size="lg"
+          footer={<ModalActions onCancel={() => setEditingUser(null)} formId="pa-edit-user" confirmLabel="Salvar Alterações" />}
+        >
+          <form id="pa-edit-user" onSubmit={async (e) => {
                 e.preventDefault();
                 const formData = new FormData(e.currentTarget);
                 const data: any = {
@@ -5446,10 +5327,7 @@ export default function App() {
                 } catch (error) {
                   setAlertModal({ title: 'Erro', message: error instanceof Error ? error.message : 'Erro ao atualizar usuário' });
                 }
-              }} 
-              className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4"
-            >
-              <h2 className="text-xl font-bold">Editar Usuário</h2>
+              }} className="space-y-5">
               <div className="space-y-4 max-h-[80vh] overflow-y-auto pr-2">
                 <div className="flex justify-center mb-6">
                   <div className="relative">
@@ -5594,23 +5472,18 @@ export default function App() {
                 </div>
 
               </div>
-              <div className="flex gap-2 pt-2">
-                <button type="submit" className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-bold">Salvar Alterações</button>
-                <button type="button" onClick={() => setEditingUser(null)} className="px-6 py-3 font-bold text-blue-400 hover:text-blue-600">Cancelar</button>
-              </div>
-            </motion.form>
-          </div>
-        )}
-      </AnimatePresence>
+          </form>
+        </Modal>
+      )}
 
-      <AnimatePresence>
-        {(isAddingRegional || editingRegional) && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-blue-900/40 backdrop-blur-sm">
-            <motion.form 
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              onSubmit={async (e) => {
+      {(isAddingRegional || editingRegional) && (
+        <Modal
+          open
+          onClose={() => { setIsAddingRegional(false); setEditingRegional(null); }}
+          title={editingRegional ? 'Editar Regional' : 'Nova Regional'}
+          footer={<ModalActions onCancel={() => { setIsAddingRegional(false); setEditingRegional(null); }} formId="pa-regional" confirmLabel={editingRegional ? 'Salvar' : 'Criar'} />}
+        >
+          <form id="pa-regional" onSubmit={async (e) => {
                 e.preventDefault();
                 const formData = new FormData(e.currentTarget);
                 const name = formData.get('name') as string;
@@ -5627,31 +5500,23 @@ export default function App() {
                 } catch (error) {
                   handleDatabaseError(error, OperationType.WRITE, 'regionals');
                 }
-              }} 
-              className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4"
-            >
-              <h2 className="text-xl font-bold">{editingRegional ? 'Editar Regional' : 'Nova Regional'}</h2>
+              }} className="space-y-5">
               <div className="space-y-1">
                 <label className="text-[10px] font-bold text-blue-400 uppercase ml-1">Nome da Regional</label>
                 <input name="name" defaultValue={editingRegional?.name} required className="w-full px-4 py-2 rounded-xl border border-blue-100" placeholder="Ex: Regional Nordeste" />
               </div>
-              <div className="flex gap-2 pt-2">
-                <button type="submit" className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-bold">{editingRegional ? 'Salvar' : 'Criar'}</button>
-                <button type="button" onClick={() => { setIsAddingRegional(false); setEditingRegional(null); }} className="px-6 py-3 font-bold text-blue-400 hover:text-blue-600">Cancelar</button>
-              </div>
-            </motion.form>
-          </div>
-        )}
-      </AnimatePresence>
+          </form>
+        </Modal>
+      )}
 
-      <AnimatePresence>
-        {(isAddingMission || editingMission) && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-blue-900/40 backdrop-blur-sm">
-            <motion.form 
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              onSubmit={async (e) => {
+      {(isAddingMission || editingMission) && (
+        <Modal
+          open
+          onClose={() => { setIsAddingMission(false); setEditingMission(null); }}
+          title={editingMission ? 'Editar Missão' : 'Nova Missão'}
+          footer={<ModalActions onCancel={() => { setIsAddingMission(false); setEditingMission(null); }} formId="pa-mission" confirmLabel={editingMission ? 'Salvar' : 'Criar'} />}
+        >
+          <form id="pa-mission" onSubmit={async (e) => {
                 e.preventDefault();
                 const formData = new FormData(e.currentTarget);
                 const data = {
@@ -5672,10 +5537,7 @@ export default function App() {
                 } catch (error) {
                   handleDatabaseError(error, OperationType.WRITE, 'missions');
                 }
-              }} 
-              className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4"
-            >
-              <h2 className="text-xl font-bold">{editingMission ? 'Editar Missão' : 'Nova Missão'}</h2>
+              }} className="space-y-5">
               <div className="space-y-4">
                 <div className="space-y-1">
                   <label className="text-[10px] font-bold text-blue-400 uppercase ml-1">Nome da Missão</label>
@@ -5693,23 +5555,18 @@ export default function App() {
                   </select>
                 </div>
               </div>
-              <div className="flex gap-2 pt-2">
-                <button type="submit" className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-bold">{editingMission ? 'Salvar' : 'Criar'}</button>
-                <button type="button" onClick={() => { setIsAddingMission(false); setEditingMission(null); }} className="px-6 py-3 font-bold text-blue-400 hover:text-blue-600">Cancelar</button>
-              </div>
-            </motion.form>
-          </div>
-        )}
-      </AnimatePresence>
+          </form>
+        </Modal>
+      )}
 
-      <AnimatePresence>
-        {(isAddingSector || editingSector) && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-blue-900/40 backdrop-blur-sm">
-            <motion.form 
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              onSubmit={async (e) => {
+      {(isAddingSector || editingSector) && (
+        <Modal
+          open
+          onClose={() => { setIsAddingSector(false); setEditingSector(null); }}
+          title={editingSector ? 'Editar Setor' : 'Novo Setor'}
+          footer={<ModalActions onCancel={() => { setIsAddingSector(false); setEditingSector(null); }} formId="pa-sector" confirmLabel={editingSector ? 'Salvar' : 'Criar'} />}
+        >
+          <form id="pa-sector" onSubmit={async (e) => {
                 e.preventDefault();
                 const formData = new FormData(e.currentTarget);
                 const name = formData.get('name') as string;
@@ -5727,31 +5584,23 @@ export default function App() {
                   handleDatabaseError(error, OperationType.WRITE, 'sectors');
                   setAlertModal({ title: 'Erro de Permissão', message: 'Você não tem permissão para gerenciar setores ou ocorreu um erro de conexão.' });
                 }
-              }} 
-              className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4"
-            >
-              <h2 className="text-xl font-bold">{editingSector ? 'Editar Setor' : 'Novo Setor'}</h2>
+              }} className="space-y-5">
               <div className="space-y-1">
                 <label className="text-[10px] font-bold text-blue-400 uppercase ml-1">Nome do Setor</label>
                 <input name="name" defaultValue={editingSector?.name} required className="w-full px-4 py-2 rounded-xl border border-blue-100" placeholder="Ex: Financeiro" />
               </div>
-              <div className="flex gap-2 pt-2">
-                <button type="submit" className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-bold">{editingSector ? 'Salvar' : 'Criar'}</button>
-                <button type="button" onClick={() => { setIsAddingSector(false); setEditingSector(null); }} className="px-6 py-3 font-bold text-blue-400 hover:text-blue-600">Cancelar</button>
-              </div>
-            </motion.form>
-          </div>
-        )}
-      </AnimatePresence>
+          </form>
+        </Modal>
+      )}
 
-      <AnimatePresence>
-        {(isAddingYear || editingYear) && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-blue-900/40 backdrop-blur-sm">
-            <motion.form 
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              onSubmit={async (e) => {
+      {(isAddingYear || editingYear) && (
+        <Modal
+          open
+          onClose={() => { setIsAddingYear(false); setEditingYear(null); }}
+          title={editingYear ? 'Editar Ano' : 'Novo Ano'}
+          footer={<ModalActions onCancel={() => { setIsAddingYear(false); setEditingYear(null); }} formId="pa-year" confirmLabel={editingYear ? 'Salvar' : 'Criar'} />}
+        >
+          <form id="pa-year" onSubmit={async (e) => {
                 e.preventDefault();
                 const formData = new FormData(e.currentTarget);
                 const year = formData.get('year') as string;
@@ -5769,31 +5618,23 @@ export default function App() {
                   handleDatabaseError(error, OperationType.WRITE, 'years');
                   setAlertModal({ title: 'Erro de Permissão', message: 'Você não tem permissão para gerenciar anos ou ocorreu um erro de conexão.' });
                 }
-              }} 
-              className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4"
-            >
-              <h2 className="text-xl font-bold">{editingYear ? 'Editar Ano' : 'Novo Ano'}</h2>
+              }} className="space-y-5">
               <div className="space-y-1">
                 <label className="text-[10px] font-bold text-blue-400 uppercase ml-1">Ano</label>
                 <input name="year" type="number" defaultValue={editingYear?.year} required className="w-full px-4 py-2 rounded-xl border border-blue-100" placeholder="Ex: 2026" />
               </div>
-              <div className="flex gap-2 pt-2">
-                <button type="submit" className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-bold">{editingYear ? 'Salvar' : 'Criar'}</button>
-                <button type="button" onClick={() => { setIsAddingYear(false); setEditingYear(null); }} className="px-6 py-3 font-bold text-blue-400 hover:text-blue-600">Cancelar</button>
-              </div>
-            </motion.form>
-          </div>
-        )}
-      </AnimatePresence>
+          </form>
+        </Modal>
+      )}
 
-      <AnimatePresence>
-        {isEditingProfile && userEmail && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-blue-900/40 backdrop-blur-sm">
-            <motion.form 
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              onSubmit={async (e) => {
+      {isEditingProfile && userEmail && (
+        <Modal
+          open
+          onClose={() => setIsEditingProfile(false)}
+          title="Meu Perfil"
+          footer={<ModalActions onCancel={() => setIsEditingProfile(false)} formId="pa-profile" confirmLabel={currentUser ? 'Atualizar Perfil' : 'Criar Perfil'} />}
+        >
+          <form id="pa-profile" onSubmit={async (e) => {
                 e.preventDefault();
                 const formData = new FormData(e.currentTarget);
                 const data: any = {
@@ -5825,10 +5666,7 @@ export default function App() {
                   handleDatabaseError(error, OperationType.UPDATE, currentUser ? `users/${currentUser.id}` : 'users');
                   setAlertModal({ title: 'Erro', message: 'Erro ao atualizar perfil' });
                 }
-              }} 
-              className="bg-white p-6 rounded-3xl w-full max-w-md space-y-4"
-            >
-              <h2 className="text-xl font-bold">Meu Perfil</h2>
+              }} className="space-y-5">
               <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-2 custom-scrollbar">
                 <div className="flex flex-col items-center mb-8 pt-4">
                   <div className="relative">
@@ -5925,118 +5763,56 @@ export default function App() {
                   Usar nome e foto da minha conta Google
                 </button>
               )}
-              <div className="flex gap-2 pt-2">
-                <button type="submit" className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-bold">{currentUser ? 'Atualizar Perfil' : 'Criar Perfil'}</button>
-                <button type="button" onClick={() => setIsEditingProfile(false)} className="px-6 py-3 font-bold text-blue-400 hover:text-blue-600">Cancelar</button>
-              </div>
-            </motion.form>
-          </div>
-        )}
-      </AnimatePresence>
+          </form>
+        </Modal>
+      )}
 
-      <AnimatePresence>
-        {confirmModal && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-blue-900/60 backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              className="bg-white p-6 rounded-3xl w-full max-w-sm space-y-4 shadow-2xl"
-            >
-              <div className="w-12 h-12 bg-red-50 rounded-2xl flex items-center justify-center text-red-600 mb-2">
-                <Trash2 className="w-6 h-6" />
-              </div>
-              <div>
-                <h2 className="text-xl font-bold text-blue-900">{confirmModal.title}</h2>
-                <p className="text-blue-500 mt-1">{confirmModal.message}</p>
-              </div>
-              <div className="flex gap-3 pt-2">
-                <button
-                  onClick={async () => {
-                    try {
-                      await confirmModal.onConfirm();
-                    } catch (error) {
-                      console.error('Error in onConfirm:', error);
-                    } finally {
-                      setConfirmModal(null);
-                    }
-                  }}
-                  className="flex-1 bg-red-600 text-white py-3 rounded-xl font-bold hover:bg-red-700 transition-colors"
-                >
-                  Confirmar
-                </button>
-                <button
-                  onClick={() => setConfirmModal(null)}
-                  className="flex-1 bg-blue-50 text-blue-600 py-3 rounded-xl font-bold hover:bg-blue-100 transition-colors"
-                >
-                  Cancelar
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      {confirmModal && (
+        <Modal
+          open
+          onClose={() => setConfirmModal(null)}
+          title={confirmModal.title}
+          footer={<ModalActions
+            onCancel={() => setConfirmModal(null)}
+            confirmLabel="Confirmar"
+            danger
+            onConfirm={async () => {
+              try {
+                await confirmModal.onConfirm();
+              } catch (error) {
+                console.error('Error in onConfirm:', error);
+              } finally {
+                setConfirmModal(null);
+              }
+            }}
+          />}
+        >
+          <p className="text-slate-600 font-medium leading-relaxed">{confirmModal.message}</p>
+        </Modal>
+      )}
 
-      <AnimatePresence>
-        {alertModal && (
-          <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-blue-900/60 backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              className="bg-white p-6 rounded-3xl w-full max-w-sm space-y-4 shadow-2xl"
-            >
-              <div className="w-12 h-12 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600 mb-2">
-                <AlertCircle className="w-6 h-6" />
-              </div>
-              <div>
-                <h2 className="text-xl font-bold text-blue-900">{alertModal.title}</h2>
-                <p className="text-blue-500 mt-1">{alertModal.message}</p>
-              </div>
-              <button
-                onClick={() => setAlertModal(null)}
-                className="w-full bg-blue-600 text-white py-3 rounded-xl font-bold hover:bg-blue-700 transition-colors"
-              >
-                OK
-              </button>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      {alertModal && (
+        <Modal
+          open
+          onClose={() => setAlertModal(null)}
+          title={alertModal.title}
+          footer={<button type="button" className="sh-btn sh-btn-primary" onClick={() => setAlertModal(null)}>OK</button>}
+        >
+          <p className="text-slate-600 font-medium leading-relaxed">{alertModal.message}</p>
+        </Modal>
+      )}
 
       {/* Modal de Ajuda OAuth */}
-      <AnimatePresence>
-        {showOAuthHelp && (
-          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
-            <motion.div 
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowOAuthHelp(false)}
-              className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-            />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white rounded-[2rem] shadow-2xl w-full max-w-2xl overflow-hidden relative z-[201] flex flex-col max-h-[90vh]"
-            >
-              <div className="p-8 border-b border-slate-100 flex items-center justify-between bg-slate-50">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-brand-100 rounded-xl flex items-center justify-center text-brand-600">
-                    <Globe className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-display font-black text-slate-900">Configuração Google OAuth</h2>
-                    <p className="text-xs text-slate-500 font-medium">Copie e cole os links no Google Cloud Console</p>
-                  </div>
-                </div>
-                <button onClick={() => setShowOAuthHelp(false)} className="p-2 hover:bg-slate-200 rounded-full transition-colors">
-                  <X className="w-6 h-6 text-slate-400" />
-                </button>
-              </div>
-              
-              <div className="p-8 overflow-y-auto space-y-8">
+      {showOAuthHelp && (
+        <Modal
+          open
+          onClose={() => setShowOAuthHelp(false)}
+          title="Configuração Google OAuth"
+          size="lg"
+          footer={<button type="button" className="sh-btn sh-btn-primary" onClick={() => setShowOAuthHelp(false)}>Fechar</button>}
+        >
+          <div className="space-y-8">
+            <p className="text-sm text-slate-500 font-medium -mt-1">Copie e cole os links no Google Cloud Console</p>
                 <div className="space-y-4">
                   <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                     <div className="w-5 h-5 bg-emerald-100 text-emerald-600 rounded-md flex items-center justify-center text-[10px]">1</div>
@@ -6100,11 +5876,9 @@ export default function App() {
                     </ul>
                   </div>
                 </div>
-              </div>
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </Modal>
+      )}
     </div>
   );
 }
@@ -8400,12 +8174,13 @@ function DailyTasksView({
       })}
 
       {editing && (
-        <div className="fixed inset-0 z-[200] bg-slate-900/40 flex items-end md:items-center justify-center p-0 md:p-6" onClick={() => setEditing(null)}>
-          <div className="bg-white w-full md:max-w-lg rounded-t-3xl md:rounded-3xl p-5 space-y-3 max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
-            <div className="flex items-center justify-between">
-              <h3 className="font-display font-bold text-lg text-slate-900">{editing === 'new' ? 'Nova tarefa' : 'Editar tarefa'}</h3>
-              <button onClick={() => setEditing(null)} className="p-2 text-slate-400"><X className="w-5 h-5" /></button>
-            </div>
+        <Modal
+          open
+          onClose={() => setEditing(null)}
+          title={editing === 'new' ? 'Nova tarefa' : 'Editar tarefa'}
+          footer={<ModalActions onCancel={() => setEditing(null)} onConfirm={save} confirmLabel={editing === 'new' ? 'Passar tarefa' : 'Salvar'} loading={busy} />}
+        >
+          <div className="space-y-3">
             <input value={fTitle} onChange={e => setFTitle(e.target.value)} placeholder="O que precisa ser feito?" className="w-full p-3 rounded-2xl border border-slate-200 text-sm" />
             <textarea value={fDesc} onChange={e => setFDesc(e.target.value)} rows={3} placeholder="Detalhes (opcional)" className="w-full p-3 rounded-2xl border border-slate-200 text-sm" />
             <select value={fResp} onChange={e => setFResp(e.target.value)} className="w-full p-3 rounded-2xl border border-slate-200 text-sm bg-white">
@@ -8430,9 +8205,8 @@ function DailyTasksView({
               </div>
             </div>
             {error && <p className="text-xs text-rose-600 font-bold">{error}</p>}
-            <button disabled={busy} onClick={save} className="w-full py-3 bg-brand-600 text-white rounded-2xl text-sm font-bold disabled:opacity-60">{busy ? 'Salvando…' : editing === 'new' ? 'Passar tarefa' : 'Salvar'}</button>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

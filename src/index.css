@@ -104,3 +104,25 @@
 /* Identidade do app para o kit de padronização (cores próprias de cada app) */
 :root { --sh-primary: #0f6fc2; --sh-on-primary: #ffffff; }
 :root[data-theme="dark"] { --sh-primary: #1e8ee0; --sh-on-primary: #ffffff; }
+
+/* PA Shalom: classes com transparência e tons de marca que o modo escuro do kit não reescreve */
+:root[data-theme="dark"] [class~="bg-slate-50/30"],
+:root[data-theme="dark"] [class~="bg-slate-50/50"],
+:root[data-theme="dark"] [class~="bg-slate-50/80"],
+:root[data-theme="dark"] [class~="bg-slate-100/50"] { background-color: color-mix(in srgb, var(--sh-surface-2) 70%, transparent); }
+:root[data-theme="dark"] [class~="bg-blue-50/10"],
+:root[data-theme="dark"] [class~="bg-blue-50/20"],
+:root[data-theme="dark"] [class~="bg-blue-50/30"],
+:root[data-theme="dark"] [class~="bg-blue-50/50"],
+:root[data-theme="dark"] [class~="bg-brand-50/20"],
+:root[data-theme="dark"] [class~="bg-brand-50/30"],
+:root[data-theme="dark"] [class~="bg-brand-100/30"] { background-color: color-mix(in srgb, var(--color-brand-600) 12%, var(--sh-surface)); }
+:root[data-theme="dark"] [class~="bg-amber-50/30"] { background-color: color-mix(in srgb, #d97706 10%, var(--sh-surface)); }
+:root[data-theme="dark"] [class~="bg-emerald-50/30"] { background-color: color-mix(in srgb, #059669 10%, var(--sh-surface)); }
+:root[data-theme="dark"] [class~="bg-indigo-50/30"] { background-color: color-mix(in srgb, #4f46e5 10%, var(--sh-surface)); }
+:root[data-theme="dark"] [class~="bg-rose-50/30"] { background-color: color-mix(in srgb, #e11d48 10%, var(--sh-surface)); }
+:root[data-theme="dark"] [class~="border-slate-100/50"],
+:root[data-theme="dark"] [class~="border-slate-200/50"],
+:root[data-theme="dark"] [class~="border-slate-200/60"],
+:root[data-theme="dark"] [class~="border-brand-100/50"] { border-color: var(--sh-border); }
+:root[data-theme="dark"] [class~="text-brand-950"] { color: var(--sh-text); }
