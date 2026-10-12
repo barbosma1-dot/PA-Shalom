@@ -132,14 +132,14 @@ t("sw: /assets/ guardado e servido do cache offline; HTML do fallback de SPA nã
   const s2 = makeSw();
   await s2.dispatchFetch(`${ORIGIN}/assets/missing.js`);
   await new Promise((r) => setTimeout(r, 5));
-  assert.equal([...(s2.store.get("pa-shalom-static-v2")?.keys() ?? [])].filter((k) => k.includes("missing")).length, 0);
+  assert.equal([...(s2.store.get("pa-shalom-static-v3-google")?.keys() ?? [])].filter((k) => k.includes("missing")).length, 0);
 });
 t("sw: activate apaga caches antigos (v1) e mantém os atuais", async () => {
   const s = makeSw();
   await (await import("node:util")).promisify(setImmediate)();
-  s.store.set("pa-shalom-v1", new Map()); s.store.set("pa-shalom-static-v2", new Map());
+  s.store.set("pa-shalom-v1", new Map()); s.store.set("pa-shalom-static-v3-google", new Map());
   await s.wait(s.listeners.activate, {});
-  assert.ok(!s.store.has("pa-shalom-v1")); assert.ok(s.store.has("pa-shalom-static-v2"));
+  assert.ok(!s.store.has("pa-shalom-v1")); assert.ok(s.store.has("pa-shalom-static-v3-google"));
 });
 t("sw: push usa ícones locais e destino só da mesma origem", async () => {
   const s = makeSw();
