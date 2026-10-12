@@ -1,5 +1,6 @@
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Space+Grotesk:wght@500;600;700&display=swap');
 @import "tailwindcss";
+@import "./kit/shalom-kit.css";
 
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
@@ -99,3 +100,7 @@
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: #cbd5e1;
 }
+
+/* Identidade do app para o kit de padronização (cores próprias de cada app) */
+:root { --sh-primary: #0f6fc2; --sh-on-primary: #ffffff; }
+:root[data-theme="dark"] { --sh-primary: #1e8ee0; --sh-on-primary: #ffffff; }

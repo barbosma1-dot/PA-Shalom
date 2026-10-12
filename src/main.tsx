@@ -1,3 +1,4 @@
+import { initTheme } from './kit';
 import {StrictMode, Component, ErrorInfo, ReactNode} from 'react';
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
@@ -89,6 +90,7 @@ class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 }
 
 try {
+  initTheme();
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <ErrorBoundary>
