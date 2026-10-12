@@ -67,6 +67,21 @@ import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea
 
 // import { api } from './services/api';
 
+const getGoogleData = (u: any) => {
+  const gid = u?.identities?.find((i: any) => i.provider === 'google');
+  const meta = u?.user_metadata || {};
+  const idData = gid?.identity_data || {};
+  return {
+    hasGoogle: !!gid || u?.app_metadata?.provider === 'google',
+    name: String(meta.full_name || meta.name || idData.full_name || idData.name || '').trim(),
+    photo: String(meta.avatar_url || meta.picture || idData.avatar_url || idData.picture || '').trim(),
+  };
+};
+const isPlaceholderName = (name?: string | null, email?: string | null): boolean => {
+  const n = String(name || '').trim().toLowerCase();
+  return !n || n === 'nome' || n === 'usuário' || n === 'usuario' || n === 'novo usuário' || n === String(email || '').split('@')[0].toLowerCase();
+};
+
 // Types
 interface User { 
   id: string; 
@@ -804,6 +819,11 @@ export default function App() {
     if (!email) return;
     const normalizedEmail = email.toLowerCase().trim();
     try {
+      let googleInfo = { hasGoogle: false, name: '', photo: '' };
+      try {
+        const { data: gu } = await supabase.auth.getUser();
+        googleInfo = getGoogleData(gu?.user);
+      } catch { /* sem dados do Google */ }
       const { data: userRecord, error } = await supabase
         .from('users')
         .select('*')
@@ -824,9 +844,10 @@ export default function App() {
           const { error: insertError } = await supabase.from('users').insert({
             id: authId,
             auth_id: authId,
-            name: normalizedEmail.split('@')[0],
+            name: googleInfo.name || normalizedEmail.split('@')[0],
             email: normalizedEmail,
             role: 'user',
+            ...(googleInfo.photo ? { avatar: googleInfo.photo } : {}),
             created_at: new Date().toISOString()
           });
           // Not throwing error here as user might already be created by handleSignUp
@@ -835,6 +856,16 @@ export default function App() {
         if (!userRecord.auth_id) {
           const { error: updateError } = await supabase.from('users').update({ auth_id: authId }).eq('id', userRecord.id);
           if (updateError) handleDatabaseError(updateError, OperationType.UPDATE, `users/${userRecord.id}`);
+        }
+        // Login Google: preenche SOMENTE o que estiver vazio (nunca sobrescreve nome/foto já definidos)
+        if (googleInfo.hasGoogle) {
+          const patch: Record<string, string> = {};
+          if (googleInfo.photo && !String(userRecord.avatar || '').trim() && !String(userRecord.avatar_url || '').trim()) patch.avatar = googleInfo.photo;
+          if (googleInfo.name && isPlaceholderName(userRecord.name, userRecord.email)) patch.name = googleInfo.name;
+          if (Object.keys(patch).length) {
+            const { error: gErr } = await supabase.from('users').update(patch).eq('id', userRecord.id);
+            if (gErr) console.error('Não foi possível preencher perfil com dados do Google:', gErr);
+          }
         }
       }
 
@@ -927,6 +958,11 @@ export default function App() {
 
   const [confirmModal, setConfirmModal] = useState<{ title: string; message: string; onConfirm: () => void } | null>(null);
   const [alertModal, setAlertModal] = useState<{ title: string; message: string } | null>(null);
+  const [googleProfile, setGoogleProfile] = useState({ hasGoogle: false, name: '', photo: '' });
+  useEffect(() => {
+    if (!userEmail) { setGoogleProfile({ hasGoogle: false, name: '', photo: '' }); return; }
+    supabase.auth.getUser().then(({ data }) => setGoogleProfile(getGoogleData(data?.user))).catch(() => {});
+  }, [userEmail]);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const lastAlertRef = useRef<{ message: string, time: number } | null>(null);
 
@@ -3542,7 +3578,7 @@ export default function App() {
                 className="w-8 h-8 md:w-10 md:h-10 bg-blue-100 rounded-full flex items-center justify-center text-blue-700 font-bold text-xs cursor-pointer hover:bg-blue-200 transition-colors border-2 border-white shadow-sm overflow-hidden"
               >
                 {currentUser?.avatar ? (
-                  <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover" />
+                  <img src={currentUser.avatar} alt={currentUser.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                 ) : (
                   (currentUser?.name || userEmail || 'U').substring(0, 2).toUpperCase()
                 )}
@@ -5798,7 +5834,7 @@ export default function App() {
                   <div className="relative">
                     <div className="w-32 h-32 rounded-full overflow-hidden border-4 border-blue-100 shadow-2xl bg-blue-50 flex items-center justify-center">
                       {(profilePreview || currentUser?.avatar) ? (
-                        <img src={profilePreview || currentUser?.avatar} alt={currentUser?.name || 'User'} className="w-full h-full object-cover" />
+                        <img src={profilePreview || currentUser?.avatar} alt={currentUser?.name || 'User'} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                       ) : (
                         <div className="text-4xl font-black text-blue-200">
                           {(currentUser?.name || userEmail || 'U').substring(0, 2).toUpperCase()}
@@ -5864,6 +5900,31 @@ export default function App() {
                   <p className="text-[10px] text-blue-400 mt-2 italic">A missão e o cargo de responsabilidade só podem ser alterados por um administrador.</p>
                 </div>
               </div>
+              {googleProfile.hasGoogle && (googleProfile.name || googleProfile.photo) && currentUser && (
+                <button
+                  type="button"
+                  className="sh-btn sh-btn-secondary sh-btn-block"
+                  onClick={async (ev) => {
+                    const form = (ev.currentTarget as HTMLButtonElement).closest('form');
+                    const patch: Record<string, string> = {};
+                    if (googleProfile.name) patch.name = googleProfile.name;
+                    if (googleProfile.photo) patch.avatar = googleProfile.photo;
+                    const { error } = await supabase.from('users').update(patch).eq('id', currentUser.id);
+                    if (error) {
+                      setAlertModal({ title: 'Erro', message: 'Não foi possível usar os dados do Google agora.' });
+                      return;
+                    }
+                    const nameInput = form?.querySelector('input[name="name"]') as HTMLInputElement | null;
+                    const avatarInput = form?.querySelector('input[name="avatar"]') as HTMLInputElement | null;
+                    if (nameInput && googleProfile.name) nameInput.value = googleProfile.name;
+                    if (avatarInput && googleProfile.photo) avatarInput.value = googleProfile.photo;
+                    if (googleProfile.photo) setProfilePreview(googleProfile.photo);
+                    setAlertModal({ title: 'Pronto', message: 'Nome e foto atualizados com os da sua conta Google.' });
+                  }}
+                >
+                  Usar nome e foto da minha conta Google
+                </button>
+              )}
               <div className="flex gap-2 pt-2">
                 <button type="submit" className="flex-1 bg-blue-600 text-white py-3 rounded-xl font-bold">{currentUser ? 'Atualizar Perfil' : 'Criar Perfil'}</button>
                 <button type="button" onClick={() => setIsEditingProfile(false)} className="px-6 py-3 font-bold text-blue-400 hover:text-blue-600">Cancelar</button>
@@ -6405,7 +6466,7 @@ function AdminView({
                 <div key={user.id} className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center justify-between group hover:shadow-md transition-all">
                   <div className="flex items-center gap-4 min-w-0">
                     <div className="w-12 h-12 bg-slate-50 rounded-2xl flex items-center justify-center text-brand-600 font-black text-sm border border-slate-100">
-                      {user.avatar_url ? <img src={user.avatar_url} alt={user.name} className="w-full h-full object-cover rounded-2xl" /> : user.name.substring(0, 2).toUpperCase()}
+                      {user.avatar_url ? <img src={user.avatar_url} alt={user.name} className="w-full h-full object-cover rounded-2xl" referrerPolicy="no-referrer" /> : user.name.substring(0, 2).toUpperCase()}
                     </div>
                     <div className="min-w-0">
                       <p className="font-bold text-slate-900 truncate">{user.name}</p>
@@ -6674,7 +6735,7 @@ function ProfileView({
             <div className="relative group mx-auto mb-6 w-24 h-24">
               <div className="w-24 h-24 bg-brand-100 rounded-[2rem] flex items-center justify-center text-brand-600 text-3xl font-black shadow-lg shadow-brand-50 rotate-3 transition-transform group-hover:rotate-0 overflow-hidden">
                 {currentUser?.avatar_url || currentUser?.avatar ? (
-                  <img src={currentUser.avatar_url || currentUser?.avatar || ''} alt={currentUser?.name} className="w-full h-full object-cover rounded-[2rem]" />
+                  <img src={currentUser.avatar_url || currentUser?.avatar || ''} alt={currentUser?.name} className="w-full h-full object-cover rounded-[2rem]" referrerPolicy="no-referrer" />
                 ) : (
                   (currentUser?.name || userEmail || 'U').substring(0, 2).toUpperCase()
                 )}
