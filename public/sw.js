@@ -2,7 +2,7 @@
 // Regras: nunca intercepta /api/*, métodos diferentes de GET nem outras origens
 // (dados autenticados jamais ficam em cache). Só o "casco" do app e os arquivos
 // estáticos são guardados.
-const VERSION = 'v2';
+const VERSION = 'v3-google';
 const SHELL_CACHE = `pa-shalom-shell-${VERSION}`;
 const STATIC_CACHE = `pa-shalom-static-${VERSION}`;
 const SHELL_URL = '/';
