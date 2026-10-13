@@ -63,6 +63,7 @@ import { BrandMark, BrandLogo, PA_LOGO_ROUND } from './brand';
 import { readSsoFromUrl } from './lib/ssoUrl';
 import { showLocalNotification } from './lib/pwa';
 import { subscribeToPush, unsubscribeFromPush } from './lib/push';
+import { computeDueToday, sendDueReminders } from './lib/dueReminders';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 
 // import { api } from './services/api';
@@ -154,6 +155,7 @@ interface Notification {
   type?: 'success' | 'error' | 'info' | 'warning';
   related_task_id?: string | null;
   related_action_id?: string | null;
+  dedupe_key?: string | null;
 }
 interface Action { 
   id: string; 
@@ -1434,6 +1436,39 @@ export default function App() {
     });
     return () => { cancelled = true; };
   }, [notificationPermission, currentUser?.id]);
+
+  // Tarefa 15: lembretes de prazo do dia (tarefas, ações e checklist do próprio usuário).
+  // Idempotente: a chave do dia evita repetição entre aparelhos e entre execuções.
+  const dueRef = useRef({ tasks, actionsRaw, notifications, pushOk: false });
+  dueRef.current = { tasks, actionsRaw, notifications, pushOk: !!pushStatus?.ok };
+  const dueSentRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const uid = currentUser?.id;
+    if (!uid) return;
+    let cancelled = false;
+    const run = async () => {
+      const d = dueRef.current;
+      const items = computeDueToday({ userId: uid, tasks: d.tasks, actions: d.actionsRaw });
+      if (!items.length) return;
+      const known = new Set<string>(dueSentRef.current);
+      d.notifications.forEach((n) => n.dedupe_key && known.add(n.dedupe_key));
+      const created = await sendDueReminders(uid, items, known, !d.pushOk);
+      items.forEach((i) => dueSentRef.current.add(i.key));
+      if (!cancelled && created.length) {
+        setNotifications((prev) => [...created, ...prev.filter((p) => !created.some((c: any) => c.id === p.id))]);
+      }
+    };
+    const first = setTimeout(run, 3000);
+    const every = setInterval(run, 30 * 60 * 1000);
+    const onVisible = () => { if (document.visibilityState === 'visible') run(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      cancelled = true;
+      clearTimeout(first);
+      clearInterval(every);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [currentUser?.id, tasks, actionsRaw]);
 
   const actions = useMemo(() => {
     return actionsRaw.map(action => ({
