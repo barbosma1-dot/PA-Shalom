@@ -145,6 +145,8 @@ interface Task {
   completed_at?: string | null;
   mission_id?: string | null;
 }
+type TimelineStatusFilter = 'all' | 'atrasado' | 'hoje' | 'proximos' | 'impedido' | 'concluido';
+
 interface Notification {
   id: string;
   user_id?: string;
@@ -366,6 +368,8 @@ export default function App() {
   const [selectedMission, setSelectedMission] = useState<string | null>(null);
   const [globalRegionalId, setGlobalRegionalId] = useState<string | null>(null);
   const [globalMissionId, setGlobalMissionId] = useState<string | null>(null);
+  const [timelineStatusFilter, setTimelineStatusFilter] = useState<TimelineStatusFilter>('all');
+  const [focusActionTaskId, setFocusActionTaskId] = useState<string | null>(null);
   const [globalSectorId, setGlobalSectorId] = useState<string | null>(null);
   const [actionSearch, setActionSearch] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -1405,8 +1409,14 @@ export default function App() {
     if (pendingDeepLink.type === 'task') {
       const task = tasks.find(t => t.id === pendingDeepLink.id);
       if (!task) return; // os dados ainda estão carregando
-      setFocusDailyTaskId(task.id);
-      setCurrentView('daily');
+      if (task.action_id) {
+        setSelectedActionId(task.action_id);
+        setFocusActionTaskId(task.id);
+        setCurrentView('action-details');
+      } else {
+        setFocusDailyTaskId(task.id);
+        setCurrentView('daily');
+      }
     } else {
       const action = actionsRaw.find(a => a.id === pendingDeepLink.id);
       if (!action) return;
@@ -2080,6 +2090,35 @@ export default function App() {
     } catch (err) {
       handleDatabaseError(err, OperationType.UPDATE, `tasks/${id}`);
     }
+  };
+
+  // Leva ao item que o aviso indica: tarefa (da rotina ou de uma ação), ação ou a página do assunto.
+  const openNotification = (n: Notification) => {
+    if (!n.read) markNotificationRead(n.id);
+    setShowNotifications(false);
+    if (n.related_task_id) {
+      const t = tasks.find(x => x.id === n.related_task_id);
+      if (t?.action_id) {
+        setSelectedActionId(t.action_id);
+        setFocusActionTaskId(t.id);
+        setLastView('timeline');
+        setCurrentView('action-details');
+      } else {
+        setFocusDailyTaskId(n.related_task_id);
+        setCurrentView('daily');
+      }
+      return;
+    }
+    if (n.related_action_id) {
+      setSelectedActionId(n.related_action_id);
+      setFocusActionTaskId(null);
+      setCurrentView('action-details');
+      return;
+    }
+    const text = `${n.title || ''} ${n.message || ''}`.toLowerCase();
+    if (text.includes('meta')) setCurrentView('planning');
+    else if (text.includes('missão') || text.includes('missao')) setCurrentView('missions');
+    else setCurrentView('dashboard');
   };
 
   const markNotificationRead = async (id: string) => {
@@ -3395,7 +3434,7 @@ export default function App() {
               label="Cronograma" 
               active={currentView === 'timeline'} 
               collapsed={isSidebarCollapsed}
-              onClick={() => { setCurrentView('timeline'); setLastView('timeline'); }}
+              onClick={() => { setTimelineStatusFilter('all'); setCurrentView('timeline'); setLastView('timeline'); }}
             />
             {(isAdmin || isPrimaryAdmin || currentUser?.role === 'regional_coordinator') && (
               <SidebarLink 
@@ -3517,7 +3556,7 @@ export default function App() {
               icon={<Calendar className="w-5 h-5" />} 
               label="Acompanhamento" 
               active={currentView === 'timeline'} 
-              onClick={() => { setCurrentView('timeline'); setLastView('timeline'); setIsSidebarOpen(false); }}
+              onClick={() => { setTimelineStatusFilter('all'); setCurrentView('timeline'); setLastView('timeline'); setIsSidebarOpen(false); }}
             />
             <SidebarLink 
               icon={<UserIcon className="w-5 h-5" />} 
@@ -3557,7 +3596,7 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      <div className="flex-1 flex flex-col h-screen overflow-hidden">
+      <div className="flex-1 min-w-0 flex flex-col h-screen overflow-hidden">
         <header className="bg-white/80 backdrop-blur-xl border-b border-slate-100 flex-shrink-0 z-40 sticky top-0">
           <div className="max-w-7xl mx-auto px-4 md:px-8 h-20 flex items-center justify-between">
             <div className="flex items-center gap-4">
@@ -3685,7 +3724,7 @@ export default function App() {
                             notifications.map(n => (
                               <div 
                                 key={n.id} 
-                                onClick={() => { markNotificationRead(n.id); if (n.related_task_id) { setFocusDailyTaskId(n.related_task_id); setCurrentView('daily'); setShowNotifications(false); } else if (n.related_action_id) { setSelectedActionId(n.related_action_id); setCurrentView('action-details'); setShowNotifications(false); } }}
+                                onClick={() => openNotification(n)}
                                 className={`p-4 border-b border-slate-50 cursor-pointer transition-all hover:bg-slate-50 ${n.read ? 'opacity-60' : 'bg-brand-50/30'}`}
                               >
                                 <p className="text-sm text-slate-800 mb-1 font-medium leading-snug">{n.message}</p>
@@ -3727,8 +3766,8 @@ export default function App() {
           </div>
         )}
 
-        <main className="flex-1 overflow-y-auto bg-blue-50/10 p-4 md:p-8">
-          <div className="max-w-7xl mx-auto">
+        <main className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden bg-blue-50/10 p-4 md:p-8">
+          <div className="max-w-7xl w-full min-w-0 mx-auto">
             {currentView === 'daily' && (
               <DailyTasksView
                 tasks={tasks}
@@ -3795,6 +3834,9 @@ export default function App() {
                 regionals={regionals}
                 isAdmin={isAdmin}
                 currentUser={currentUser}
+                statusFilter={timelineStatusFilter}
+                setStatusFilter={setTimelineStatusFilter}
+                onOpenDailyTask={(id) => { setFocusDailyTaskId(id); setCurrentView('daily'); }}
               />
             )}
 
@@ -3804,7 +3846,7 @@ export default function App() {
                   ...actions.find(a => a.id === selectedActionId)!,
                   tasks: tasks.filter(t => t.action_id === selectedActionId)
                 } : undefined} 
-                onBack={() => setCurrentView(lastView)}
+                onBack={() => { setFocusActionTaskId(null); setCurrentView(lastView); }}
                 isAdmin={isAdmin}
                 currentUser={currentUser}
                 onToggleTaskStatus={toggleTaskStatus}
@@ -3823,6 +3865,7 @@ export default function App() {
                 canManageTask={canManageTask}
                 handleDatabaseError={handleDatabaseError}
                 missions={missions}
+                focusTaskId={focusActionTaskId}
               />
             )}
 
@@ -4028,7 +4071,16 @@ export default function App() {
             users={users}
             years={years}
             onOpenDailyTask={(id) => { setFocusDailyTaskId(id); setCurrentView('daily'); }}
-            onOpenAction={(id) => { setSelectedActionId(id); setCurrentView('action-details'); }}
+            onOpenAction={(id) => { setSelectedActionId(id); setFocusActionTaskId(null); setCurrentView('action-details'); }}
+            onOpenTimeline={(f, sc) => {
+              setTimelineViewType('tasks');
+              setTimelineStatusFilter(f);
+              setGlobalRegionalId(sc.regionalId === 'all' ? null : sc.regionalId);
+              setGlobalMissionId(sc.missionId === 'all' ? null : sc.missionId);
+              setGlobalSectorId(null);
+              setLastView('timeline');
+              setCurrentView('timeline');
+            }}
           />
         )}
         {currentView === 'planning' && (
@@ -7698,8 +7750,14 @@ function TimelineView({
   setGlobalRegionalId,
   regionals,
   isAdmin,
-  currentUser
+  currentUser,
+  statusFilter,
+  setStatusFilter,
+  onOpenDailyTask
 }: { 
+  statusFilter: TimelineStatusFilter,
+  setStatusFilter: (f: TimelineStatusFilter) => void,
+  onOpenDailyTask: (id: string) => void,
   actions: Action[], 
   tasks: Task[],
   viewType: 'actions' | 'tasks',
@@ -7747,43 +7805,29 @@ function TimelineView({
       }
       return base.map(a => ({ ...a, type: 'action' as const }));
     } else {
+      // Tarefas da rotina (sem ação) usam a missão da própria tarefa.
+      const actionOf = (t: Task) => actions.find(a => a.id === t.action_id);
+      const missionIdOf = (t: Task) => actionOf(t)?.mission_id ?? t.mission_id ?? null;
       let base = tasks;
-      if (globalMissionId) {
-        base = base.filter(t => {
-          const action = actions.find(a => a.id === t.action_id);
-          return action?.mission_id === globalMissionId;
-        });
-      }
-      if (globalSectorId) {
-        base = base.filter(t => {
-          const action = actions.find(a => a.id === t.action_id);
-          return action?.sector_id === globalSectorId;
-        });
-      }
+      if (globalMissionId) base = base.filter(t => missionIdOf(t) === globalMissionId);
+      if (globalSectorId) base = base.filter(t => actionOf(t)?.sector_id === globalSectorId);
       if (globalRegionalId) {
-        base = base.filter(t => {
-          const action = actions.find(a => a.id === t.action_id);
-          const mission = missions.find(m => m.id === action?.mission_id);
-          return mission?.regional_id === globalRegionalId;
-        });
+        base = base.filter(t => missions.find(m => m.id === missionIdOf(t))?.regional_id === globalRegionalId);
       }
 
       if (!isAdmin) {
         if (currentUser?.role === 'regional_coordinator') {
           const regionalMissions = missions.filter(m => m.regional_id === currentUser.regional_id).map(m => m.id);
           base = base.filter(t => {
-            const action = actions.find(a => a.id === t.action_id);
-            return action?.mission_id && regionalMissions.includes(action.mission_id);
+            const mid = missionIdOf(t);
+            return !!mid && regionalMissions.includes(mid);
           });
         } else if (currentUser?.role === 'mission_coordinator' || currentUser?.role === 'sector_coordinator' || currentUser?.role === 'user') {
-          base = base.filter(t => {
-            const action = actions.find(a => a.id === t.action_id);
-            return action?.mission_id === currentUser?.mission_id;
-          });
+          base = base.filter(t => missionIdOf(t) === currentUser?.mission_id);
           if (currentUser?.role === 'sector_coordinator') {
             base = base.filter(t => {
-              const action = actions.find(a => a.id === t.action_id);
-              return action?.sector_id === currentUser.sector_id;
+              const act = actionOf(t);
+              return act ? act.sector_id === currentUser.sector_id : t.responsible_id === currentUser.id;
             });
           }
         }
@@ -7794,6 +7838,7 @@ function TimelineView({
 
   const getTemporalStatus = (startDateStr: string, endDateStr: string, status: string) => {
     if (status === 'realizado' || status === 'cancelado') return null;
+    if (!startDateStr || !endDateStr) return { label: 'Sem prazo', color: 'bg-slate-50 text-slate-500 border-slate-100', priority: 1, icon: <Clock className="w-3 h-3" /> };
     
     // Parse carefully to avoid day shift
     const parseLocal = (s: string) => {
@@ -7811,16 +7856,43 @@ function TimelineView({
     return { label: 'Atrasado', color: 'bg-rose-50 text-rose-600 border-rose-100 font-black animate-pulse', priority: 3, icon: <AlertTriangle className="w-3 h-3" /> };
   };
 
-  const timelineItems = filteredItems.map(item => {
-    const dueDate = item.type === 'action' ? (item as Action).due_date : (item as Task).end_date;
-    const startDate = item.type === 'action' ? (item as Action).due_date : (item as Task).start_date;
+  const todayKey = new Date().toLocaleDateString('en-CA');
+  const weekKey = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return d.toLocaleDateString('en-CA'); })();
+  const dayKey = (v?: string | null) => String(v || '').slice(0, 10);
+  const matchesStatus = (it: { status: string; dueDate?: string | null }, f: TimelineStatusFilter) => {
+    if (f === 'all') return true;
+    const d = dayKey(it.dueDate);
+    const open = it.status !== 'realizado' && it.status !== 'cancelado';
+    if (f === 'atrasado') return open && !!d && d < todayKey;
+    if (f === 'hoje') return open && d === todayKey;
+    if (f === 'proximos') return open && !!d && d > todayKey && d <= weekKey;
+    if (f === 'impedido') return it.status === 'impedido';
+    return it.status === 'realizado';
+  };
+
+  const baseItems = filteredItems.map(item => {
+    const dueDate = item.type === 'action' ? (item as Action).due_date : ((item as Task).due_date || (item as Task).end_date);
+    const startDate = item.type === 'action' ? (item as Action).due_date : ((item as Task).start_date || dueDate);
     const temporal = getTemporalStatus(startDate, dueDate, item.status) || { label: 'Concluído', color: 'bg-slate-50 text-slate-500 border-slate-100', priority: 0, icon: <CheckCircle2 className="w-3 h-3" /> };
     return {
       ...item,
       temporal,
       dueDate
     };
-  }).sort((a, b) => (b.temporal?.priority || 0) - (a.temporal?.priority || 0) || new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
+  });
+
+  const filterCounts: Record<TimelineStatusFilter, number> = {
+    all: baseItems.length,
+    atrasado: baseItems.filter(i => matchesStatus(i, 'atrasado')).length,
+    hoje: baseItems.filter(i => matchesStatus(i, 'hoje')).length,
+    proximos: baseItems.filter(i => matchesStatus(i, 'proximos')).length,
+    impedido: baseItems.filter(i => matchesStatus(i, 'impedido')).length,
+    concluido: baseItems.filter(i => matchesStatus(i, 'concluido')).length
+  };
+
+  const timelineItems = baseItems
+    .filter(i => matchesStatus(i, statusFilter))
+    .sort((a, b) => (b.temporal?.priority || 0) - (a.temporal?.priority || 0) || (dayKey(a.dueDate) || '9999').localeCompare(dayKey(b.dueDate) || '9999'));
 
   return (
     <div className="space-y-10 py-6">
@@ -7886,27 +7958,27 @@ function TimelineView({
         )}
 
         <div className="flex flex-wrap items-center gap-4">
-          <div className="flex items-center gap-2 bg-white p-1.5 rounded-2xl border border-slate-100 shadow-sm">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto bg-white p-1.5 rounded-2xl border border-slate-100 shadow-sm">
             <select 
-              className="bg-transparent px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider text-slate-600 outline-none cursor-pointer hover:text-brand-600 transition-colors min-w-[120px]"
+              className="bg-transparent px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider text-slate-600 outline-none cursor-pointer hover:text-brand-600 transition-colors flex-1 min-w-[7rem]"
               value={globalRegionalId || ''}
               onChange={(e) => setGlobalRegionalId(e.target.value || null)}
             >
               <option value="">Todas Regionais</option>
               {regionals.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
-            <div className="w-px h-4 bg-slate-200 mx-1" />
+            <div className="hidden sm:block w-px h-4 bg-slate-200 mx-1" />
             <select 
-              className="bg-transparent px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider text-slate-600 outline-none cursor-pointer hover:text-brand-600 transition-colors min-w-[120px]"
+              className="bg-transparent px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider text-slate-600 outline-none cursor-pointer hover:text-brand-600 transition-colors flex-1 min-w-[7rem]"
               value={globalMissionId || ''}
               onChange={(e) => setGlobalMissionId(e.target.value || null)}
             >
               <option value="">Todas Missões</option>
               {missions.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
-            <div className="w-px h-4 bg-slate-200 mx-1" />
+            <div className="hidden sm:block w-px h-4 bg-slate-200 mx-1" />
             <select 
-              className="bg-transparent px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider text-slate-600 outline-none cursor-pointer hover:text-brand-600 transition-colors min-w-[120px]"
+              className="bg-transparent px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-wider text-slate-600 outline-none cursor-pointer hover:text-brand-600 transition-colors flex-1 min-w-[7rem]"
               value={globalSectorId || ''}
               onChange={(e) => setGlobalSectorId(e.target.value || null)}
             >
@@ -7915,7 +7987,7 @@ function TimelineView({
             </select>
           </div>
 
-          <div className="flex items-center gap-4 bg-white p-2 rounded-2xl border border-slate-100 shadow-sm">
+          <div className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-2xl border border-slate-100 shadow-sm">
             <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-rose-50 text-rose-600 text-[10px] font-black uppercase tracking-widest border border-rose-100">
               <div className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
               Atrasado
@@ -7932,6 +8004,19 @@ function TimelineView({
         </div>
       </div>
 
+      <div className="flex flex-wrap gap-2">
+        {([['all', 'Todos'], ['atrasado', 'Atrasadas'], ['hoje', 'Hoje'], ['proximos', 'Próx. 7 dias'], ['impedido', 'Impedidas'], ['concluido', 'Concluídas']] as [TimelineStatusFilter, string][]).map(([key, label]) => (
+          <button
+            key={key}
+            onClick={() => setStatusFilter(key)}
+            aria-pressed={statusFilter === key}
+            className={`px-3 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${statusFilter === key ? 'bg-brand-600 text-white border-brand-600 shadow-md' : 'bg-white text-slate-600 border-slate-200 hover:border-brand-300'}`}
+          >
+            {label} <span className="opacity-80">({filterCounts[key]})</span>
+          </button>
+        ))}
+      </div>
+
       <div className="grid grid-cols-1 gap-6">
         {timelineItems.map(item => (
           <div key={`${item.type}-${item.id}`} className="group relative">
@@ -7941,7 +8026,8 @@ function TimelineView({
                 if (viewType === 'actions') {
                   setExpandedItemId(expandedItemId === item.id ? null : item.id);
                 } else {
-                  onActionClick((item as Task).action_id);
+                  const tk = item as Task;
+                  if (tk.action_id) onActionClick(tk.action_id); else onOpenDailyTask(tk.id);
                 }
               }}
               className={`bg-white rounded-[2rem] p-6 cursor-pointer flex flex-col md:flex-row items-start md:items-center justify-between gap-6 transition-all border-2 ${
@@ -7999,7 +8085,7 @@ function TimelineView({
                     <button 
                       onClick={(e) => {
                         e.stopPropagation();
-                        onActionClick(item.type === 'action' ? item.id : (item as Task).action_id);
+                        if (item.type === 'action') onActionClick(item.id); else if ((item as Task).action_id) onActionClick((item as Task).action_id); else onOpenDailyTask(item.id);
                       }}
                       className="p-2 text-slate-400 hover:text-brand-600 hover:bg-brand-50 rounded-xl transition-all border border-transparent hover:border-brand-100"
                       title="Editar"
@@ -8767,8 +8853,9 @@ function WopMembersPanel({ onCreate }: { onCreate: (m: WopMember) => void }) {
 }
 
 function RoutinePanel({
-  tasks, users, currentUser, isCoordinator, onOpenDailyTask, onOpenAction
+  tasks, users, currentUser, isCoordinator, onOpenDailyTask, onOpenAction, onOpenTimeline
 }: {
+  onOpenTimeline: (f: TimelineStatusFilter) => void;
   tasks: Task[];
   users: User[];
   currentUser: User | null;
@@ -8825,12 +8912,12 @@ function RoutinePanel({
       .map(m => ({ ...m, name: users.find(u => u.id === m.id)?.name || '—' }));
   }, [scope, users, isCoordinator, today]);
 
-  const cards = [
-    { label: 'Atrasadas', value: stats.late, cls: 'bg-rose-50 text-rose-600', icon: <AlertTriangle className="w-3 h-3" /> },
-    { label: 'Hoje', value: stats.today, cls: 'bg-amber-50 text-amber-600', icon: <Clock className="w-3 h-3" /> },
-    { label: 'Próx. 7 dias', value: stats.week, cls: 'bg-brand-50 text-brand-600', icon: <CalendarDays className="w-3 h-3" /> },
-    { label: 'Impedidas', value: stats.blocked, cls: 'bg-orange-50 text-orange-600', icon: <AlertCircle className="w-3 h-3" /> },
-    { label: 'Concluídas', value: stats.done, cls: 'bg-emerald-50 text-emerald-600', icon: <CheckCircle2 className="w-3 h-3" /> }
+  const cards: { label: string; value: number; cls: string; icon: React.ReactNode; filter: TimelineStatusFilter }[] = [
+    { label: 'Atrasadas', value: stats.late, filter: 'atrasado', cls: 'bg-rose-50 text-rose-600', icon: <AlertTriangle className="w-3 h-3" /> },
+    { label: 'Hoje', value: stats.today, filter: 'hoje', cls: 'bg-amber-50 text-amber-600', icon: <Clock className="w-3 h-3" /> },
+    { label: 'Próx. 7 dias', value: stats.week, filter: 'proximos', cls: 'bg-brand-50 text-brand-600', icon: <CalendarDays className="w-3 h-3" /> },
+    { label: 'Impedidas', value: stats.blocked, filter: 'impedido', cls: 'bg-orange-50 text-orange-600', icon: <AlertCircle className="w-3 h-3" /> },
+    { label: 'Concluídas', value: stats.done, filter: 'concluido', cls: 'bg-emerald-50 text-emerald-600', icon: <CheckCircle2 className="w-3 h-3" /> }
   ];
 
   const openTask = (t: Task) => (t.action_id ? onOpenAction(t.action_id) : onOpenDailyTask(t.id));
@@ -8857,24 +8944,30 @@ function RoutinePanel({
 
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         {cards.map(c => (
-          <div key={c.label} className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm">
+          <button
+            key={c.label}
+            type="button"
+            onClick={() => onOpenTimeline(c.filter)}
+            title={`Ver ${c.label.toLowerCase()} em Acompanhamento`}
+            className="min-w-0 text-left bg-white p-3 rounded-xl border border-slate-100 shadow-sm hover:border-brand-200 hover:shadow-md active:scale-[0.98] transition-all"
+          >
             <div className="flex items-center gap-2 mb-0.5">
               <div className={`p-1 rounded-lg ${c.cls}`}>{c.icon}</div>
               <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest">{c.label}</span>
             </div>
             <p className="text-xl font-display font-black text-slate-900">{c.value}</p>
-          </div>
+          </button>
         ))}
       </div>
 
-      <div className={`grid gap-4 ${isCoordinator ? 'lg:grid-cols-2' : ''}`}>
-        <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm space-y-2">
+      <div className={`grid grid-cols-1 gap-4 ${isCoordinator ? 'lg:grid-cols-2' : ''}`}>
+        <div className="min-w-0 bg-white p-4 rounded-2xl border border-slate-100 shadow-sm space-y-2">
           <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Precisam de atenção</p>
           {priority.length === 0 ? (
             <p className="text-sm text-slate-400 font-medium py-4 text-center">Nada atrasado, para hoje ou impedido.</p>
           ) : priority.map(t => (
-            <button key={t.id} onClick={() => openTask(t)} className="w-full flex items-center justify-between gap-3 text-left p-2 rounded-xl hover:bg-slate-50">
-              <span className="min-w-0">
+            <button key={t.id} onClick={() => openTask(t)} className="w-full min-w-0 flex items-center justify-between gap-3 text-left p-2 rounded-xl hover:bg-slate-50">
+              <span className="min-w-0 flex-1">
                 <span className="block text-sm font-bold text-slate-800 truncate">{t.title}</span>
                 {isCoordinator && <span className="block text-[11px] text-slate-400 font-bold">{t.responsible_name || users.find(u => u.id === t.responsible_id)?.name || '—'}</span>}
               </span>
@@ -8884,16 +8977,16 @@ function RoutinePanel({
         </div>
 
         {isCoordinator && (
-          <div className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm space-y-2">
+          <div className="min-w-0 bg-white p-4 rounded-2xl border border-slate-100 shadow-sm space-y-2">
             <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Por membro</p>
             {members.length === 0 ? (
               <p className="text-sm text-slate-400 font-medium py-4 text-center">Nenhuma tarefa atribuída ainda.</p>
             ) : (
               <div className="max-h-72 overflow-y-auto space-y-1 pr-1">
                 {members.map(m => (
-                  <div key={m.id} className="flex items-center justify-between gap-3 p-2 rounded-xl hover:bg-slate-50">
-                    <span className="text-sm font-bold text-slate-800 truncate">{m.name}</span>
-                    <span className="shrink-0 flex items-center gap-1.5 text-[10px] font-black uppercase">
+                  <div key={m.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2 rounded-xl hover:bg-slate-50">
+                    <span className="min-w-0 max-w-full text-sm font-bold text-slate-800 truncate">{m.name}</span>
+                    <span className="flex flex-wrap items-center gap-1.5 text-[10px] font-black uppercase">
                       {m.late > 0 && <span className="px-2 py-1 rounded-full bg-rose-50 text-rose-600">{m.late} atrasada{m.late > 1 ? 's' : ''}</span>}
                       <span className="px-2 py-1 rounded-full bg-slate-100 text-slate-500">{m.open} aberta{m.open !== 1 ? 's' : ''}</span>
                       <span className="px-2 py-1 rounded-full bg-emerald-50 text-emerald-600">{m.done} ok</span>
@@ -8925,8 +9018,10 @@ function DashboardView({
   users,
   years,
   onOpenDailyTask,
-  onOpenAction
+  onOpenAction,
+  onOpenTimeline
 }: { 
+  onOpenTimeline: (f: TimelineStatusFilter, scope: { regionalId: string; missionId: string }) => void,
   allTasks: Task[],
   users: User[],
   years: Year[],
@@ -9070,7 +9165,7 @@ function DashboardView({
   }, [filteredActions]);
 
   return (
-    <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-20">
+    <div className="min-w-0 space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-20">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h2 className="text-2xl font-display font-black text-slate-900 tracking-tight">Painel Executivo</h2>
@@ -9135,6 +9230,7 @@ function DashboardView({
         isCoordinator={isCoordinator}
         onOpenDailyTask={onOpenDailyTask}
         onOpenAction={onOpenAction}
+        onOpenTimeline={(f) => onOpenTimeline(f, { regionalId: selectedRegionalId, missionId: selectedMissionId })}
       />
 
       {isCoordinator && <WopIndicatorsCard />}
@@ -9223,16 +9319,17 @@ function DashboardView({
                   ))}
                 </div>
 
-                <div className="w-full lg:w-48 h-40 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center justify-center p-2">
+                <div className="w-full lg:w-56 h-72 sm:h-60 lg:h-52 flex items-center justify-center">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
                         data={actionPieData}
                         cx="50%"
                         cy="50%"
-                        innerRadius={35}
-                        outerRadius={50}
-                        paddingAngle={4}
+                        innerRadius="58%"
+                        outerRadius="96%"
+                        paddingAngle={3}
+                        stroke="none"
                         dataKey="value"
                       >
                         {actionPieData.map((entry, index) => (
@@ -9272,16 +9369,17 @@ function DashboardView({
                   ))}
                 </div>
 
-                <div className="w-full lg:w-40 h-32 bg-white rounded-2xl border border-slate-100 shadow-sm flex items-center justify-center p-2">
+                <div className="w-full lg:w-56 h-72 sm:h-60 lg:h-52 flex items-center justify-center">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
                       <Pie
                         data={taskPieData}
                         cx="50%"
                         cy="50%"
-                        innerRadius={22}
-                        outerRadius={35}
+                        innerRadius="58%"
+                        outerRadius="96%"
                         paddingAngle={3}
+                        stroke="none"
                         dataKey="value"
                       >
                         {taskPieData.map((entry, index) => (
@@ -9423,8 +9521,10 @@ function ActionDetailsView({
   canManageAction,
   canManageTask,
   handleDatabaseError,
-  missions
+  missions,
+  focusTaskId
 }: { 
+  focusTaskId?: string | null,
   action?: Action, 
   onBack: () => void, 
   isAdmin: boolean, 
@@ -9459,6 +9559,15 @@ function ActionDetailsView({
       return dateA - dateB;
     });
   }, [action?.tasks, sortBy]);
+
+  // Vindo de uma notificação de tarefa: rola até ela e a destaca.
+  useEffect(() => {
+    if (!focusTaskId) return;
+    const t = setTimeout(() => {
+      document.getElementById(`task-${focusTaskId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 350);
+    return () => clearTimeout(t);
+  }, [focusTaskId, action?.id]);
 
   if (!action) return <div className="p-20 text-center text-slate-400">Ação não encontrada. <button onClick={onBack} className="underline">Voltar</button></div>;
 
@@ -9604,9 +9713,10 @@ function ActionDetailsView({
             {sortedTasks.map(task => (
               <motion.div 
                 key={task.id}
+                id={`task-${task.id}`}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="glass-card p-5 rounded-3xl flex items-start gap-4 group hover:border-brand-200 transition-all"
+                className={`glass-card p-5 rounded-3xl flex items-start gap-4 group hover:border-brand-200 transition-all ${focusTaskId === task.id ? 'ring-2 ring-brand-500' : ''}`}
               >
                 <button 
                   onClick={() => {
