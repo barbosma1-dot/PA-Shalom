@@ -31,10 +31,16 @@ Deno.serve(async (req) => {
   if (!subs?.length) return json({ sent: 0 });
 
   // O service worker do PA lê title, body, url e tag.
+  // Leva direto à página do aviso: tarefa (/?task=ID), ação (/?action=ID) ou início.
+  const url = rec.related_task_id
+    ? `/?task=${rec.related_task_id}`
+    : rec.related_action_id
+      ? `/?action=${rec.related_action_id}`
+      : '/';
   const message = JSON.stringify({
     title: rec.title || 'PA Shalom',
     body: rec.message || '',
-    url: '/',
+    url,
     tag: rec.id,
   });
 
