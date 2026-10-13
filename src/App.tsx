@@ -2115,10 +2115,41 @@ export default function App() {
       setCurrentView('action-details');
       return;
     }
+    // Avisos antigos foram gravados sem vínculo: acha o item pelo título entre aspas na mensagem.
+    const quoted = (n.message || '').match(/"([^"]+)"/);
+    const wanted = (quoted?.[1] || '').trim().toLowerCase();
+    if (wanted) {
+      const mineFirst = <T extends { responsible_id?: string }>(list: T[]) =>
+        list.find(x => x.responsible_id === currentUser?.id) || list[0];
+      const askedAction = (n.message || '').toLowerCase().includes('ação');
+      const taskHit = mineFirst(tasks.filter(x => (x.title || '').trim().toLowerCase() === wanted));
+      const actionHit = mineFirst(actionsRaw.filter(x => (x.title || '').trim().toLowerCase() === wanted));
+      const openTask = () => {
+        if (!taskHit) return false;
+        if (taskHit.action_id) {
+          setSelectedActionId(taskHit.action_id);
+          setFocusActionTaskId(taskHit.id);
+          setLastView('timeline');
+          setCurrentView('action-details');
+        } else {
+          setFocusDailyTaskId(taskHit.id);
+          setCurrentView('daily');
+        }
+        return true;
+      };
+      const openAction = () => {
+        if (!actionHit) return false;
+        setSelectedActionId(actionHit.id);
+        setFocusActionTaskId(null);
+        setCurrentView('action-details');
+        return true;
+      };
+      if (askedAction ? (openAction() || openTask()) : (openTask() || openAction())) return;
+    }
     const text = `${n.title || ''} ${n.message || ''}`.toLowerCase();
-    if (text.includes('meta')) setCurrentView('planning');
-    else if (text.includes('missão') || text.includes('missao')) setCurrentView('missions');
-    else setCurrentView('dashboard');
+    if (text.includes('meta')) { setCurrentView('planning'); return; }
+    if (text.includes('missão') || text.includes('missao')) { setCurrentView('missions'); return; }
+    setAlertModal({ title: 'Item não encontrado', message: 'Este aviso não aponta para um item que ainda exista (ele pode ter sido excluído ou você não tem acesso).' });
   };
 
   const markNotificationRead = async (id: string) => {
