@@ -153,6 +153,7 @@ interface Notification {
   created_at: string;
   type?: 'success' | 'error' | 'info' | 'warning';
   related_task_id?: string | null;
+  related_action_id?: string | null;
 }
 interface Action { 
   id: string; 
@@ -1380,6 +1381,39 @@ export default function App() {
     };
   }, [fetchAllData]);
 
+  // Link direto vindo da notificação do aparelho: /?task=ID abre a tarefa, /?action=ID abre a ação.
+  const [pendingDeepLink, setPendingDeepLink] = useState<{ type: 'task' | 'action'; id: string } | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const q = new URLSearchParams(window.location.search);
+    const task = q.get('task');
+    const action = q.get('action');
+    if (task) return { type: 'task', id: task };
+    if (action) return { type: 'action', id: action };
+    return null;
+  });
+
+  useEffect(() => {
+    if (!pendingDeepLink) return;
+    // Tira o parâmetro do endereço para um recarregamento não repetir a navegação.
+    if (window.location.search) window.history.replaceState(null, '', window.location.pathname);
+  }, [pendingDeepLink]);
+
+  useEffect(() => {
+    if (!pendingDeepLink || !currentUser) return;
+    if (pendingDeepLink.type === 'task') {
+      const task = tasks.find(t => t.id === pendingDeepLink.id);
+      if (!task) return; // os dados ainda estão carregando
+      setFocusDailyTaskId(task.id);
+      setCurrentView('daily');
+    } else {
+      const action = actionsRaw.find(a => a.id === pendingDeepLink.id);
+      if (!action) return;
+      setSelectedActionId(action.id);
+      setCurrentView('action-details');
+    }
+    setPendingDeepLink(null);
+  }, [pendingDeepLink, currentUser, tasks, actionsRaw]);
+
   // Push: relê a permissão (ela pode mudar nas configurações) e inscreve este aparelho quando concedida.
   useEffect(() => {
     if (typeof Notification === 'undefined') return;
@@ -2235,6 +2269,7 @@ export default function App() {
         const { error: notifError } = await supabase.from('notifications').insert({
           user_id: data.responsible_id,
           message: `Você foi designado como responsável pela nova ação: "${data.title}".`,
+          related_action_id: actionResult.id,
           read: false,
           created_at: new Date().toISOString()
         });
@@ -2318,6 +2353,7 @@ export default function App() {
         const { error: notifError } = await supabase.from('notifications').insert({
           user_id: data.responsible_id,
           message: `Você foi designado como responsável pela ação: "${data.title}".`,
+          related_action_id: editingAction.id,
           read: false,
           created_at: new Date().toISOString()
         });
@@ -2362,6 +2398,7 @@ export default function App() {
         const { error: notifError } = await supabase.from('notifications').insert({
           user_id: data.responsible_id,
           message: `Você foi designado como responsável pela nova tarefa: "${data.title}".`,
+          related_action_id: actionId,
           read: false,
           created_at: new Date().toISOString()
         });
@@ -2405,6 +2442,7 @@ export default function App() {
         await supabase.from('notifications').insert({
           user_id: data.responsible_id,
           message: `Você foi designado como responsável pela tarefa: "${data.title}".`,
+          related_task_id: editingTask.id,
           read: false,
           created_at: new Date().toISOString()
         });
@@ -3612,7 +3650,7 @@ export default function App() {
                             notifications.map(n => (
                               <div 
                                 key={n.id} 
-                                onClick={() => { markNotificationRead(n.id); if (n.related_task_id) { setFocusDailyTaskId(n.related_task_id); setCurrentView('daily'); setShowNotifications(false); } }}
+                                onClick={() => { markNotificationRead(n.id); if (n.related_task_id) { setFocusDailyTaskId(n.related_task_id); setCurrentView('daily'); setShowNotifications(false); } else if (n.related_action_id) { setSelectedActionId(n.related_action_id); setCurrentView('action-details'); setShowNotifications(false); } }}
                                 className={`p-4 border-b border-slate-50 cursor-pointer transition-all hover:bg-slate-50 ${n.read ? 'opacity-60' : 'bg-brand-50/30'}`}
                               >
                                 <p className="text-sm text-slate-800 mb-1 font-medium leading-snug">{n.message}</p>
