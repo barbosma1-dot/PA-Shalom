@@ -62,6 +62,7 @@ import { supabase } from './lib/supabase';
 import { BrandMark, BrandLogo, PA_LOGO_ROUND } from './brand';
 import { readSsoFromUrl } from './lib/ssoUrl';
 import { showLocalNotification } from './lib/pwa';
+import { subscribeToPush, unsubscribeFromPush } from './lib/push';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 
 // import { api } from './services/api';
@@ -424,6 +425,8 @@ export default function App() {
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>(
     typeof Notification !== 'undefined' ? Notification.permission : 'default'
   );
+  // Resultado da inscrição deste aparelho no push (null = ainda não tentou).
+  const [pushStatus, setPushStatus] = useState<{ ok: boolean; reason?: string } | null>(null);
 
   useEffect(() => {
     const handleBeforeInstallPrompt = (e: any) => {
@@ -443,12 +446,20 @@ export default function App() {
     }
   };
 
+  // O pedido de permissão só funciona a partir de um toque (o Chrome bloqueia pedidos automáticos).
   const requestNotificationPermission = async () => {
     if (typeof Notification === 'undefined') return;
+    if (Notification.permission === 'denied') {
+      setAlertModal({
+        title: 'Notificações bloqueadas',
+        message: 'O navegador bloqueou as notificações deste app. No Android: Chrome > Configurações do site > Notificações > PA Shalom > Permitir. Depois volte aqui.'
+      });
+      return;
+    }
     const permission = await Notification.requestPermission();
     setNotificationPermission(permission);
     if (permission === 'granted') {
-      await showLocalNotification('PA Shalom', { body: 'Notificações ativadas com sucesso!' });
+      await showLocalNotification('PA Shalom', { body: 'Notificações ativadas com sucesso!', tag: 'pa-push-ativado' });
     }
   };
 
@@ -1369,6 +1380,27 @@ export default function App() {
     };
   }, [fetchAllData]);
 
+  // Push: relê a permissão (ela pode mudar nas configurações) e inscreve este aparelho quando concedida.
+  useEffect(() => {
+    if (typeof Notification === 'undefined') return;
+    const sync = () => setNotificationPermission(Notification.permission);
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('focus', sync);
+    return () => {
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('focus', sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (notificationPermission !== 'granted' || !currentUser?.id) return;
+    let cancelled = false;
+    subscribeToPush(currentUser.id).then((r) => {
+      if (!cancelled) setPushStatus(r.ok ? { ok: true } : { ok: false, reason: r.reason });
+    });
+    return () => { cancelled = true; };
+  }, [notificationPermission, currentUser?.id]);
+
   const actions = useMemo(() => {
     return actionsRaw.map(action => ({
       ...action,
@@ -1864,6 +1896,7 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
+      await unsubscribeFromPush();
       await supabase.auth.signOut();
     } catch (error: any) {
       setAlertModal({ title: 'Erro', message: 'Erro ao sair' });
@@ -3546,6 +3579,32 @@ export default function App() {
                           <h4 className="font-display font-bold text-sm text-slate-900">Notificações</h4>
                           <button onClick={() => setShowNotifications(false)} className="text-slate-400 hover:text-slate-600"><X className="w-4 h-4" /></button>
                         </div>
+                        {typeof Notification !== 'undefined' && (
+                          <div className="px-4 py-3 border-b border-slate-100 flex items-center gap-3">
+                            <div className="flex-1 min-w-0">
+                              <p className="text-xs font-bold text-slate-800">Notificações no aparelho</p>
+                              <p className="text-[11px] text-slate-500 leading-snug">
+                                {notificationPermission === 'granted'
+                                  ? (pushStatus === null
+                                      ? 'Ativando...'
+                                      : pushStatus.ok
+                                        ? 'Ativadas neste aparelho.'
+                                        : `Permitidas, mas este aparelho não foi inscrito: ${pushStatus.reason}`)
+                                  : notificationPermission === 'denied'
+                                    ? 'Bloqueadas. Libere nas configurações do navegador.'
+                                    : 'Receba os avisos mesmo com o app fechado.'}
+                              </p>
+                            </div>
+                            {notificationPermission !== 'granted' && (
+                              <button
+                                onClick={requestNotificationPermission}
+                                className="shrink-0 px-3 py-2 bg-brand-600 text-white text-[10px] font-bold uppercase tracking-wider rounded-xl hover:bg-brand-700 transition-colors"
+                              >
+                                Ativar no Dispositivo
+                              </button>
+                            )}
+                          </div>
+                        )}
                         <div className="max-h-96 overflow-y-auto custom-scrollbar">
                           {notifications.length === 0 ? (
                             <div className="p-8 text-center text-slate-400 text-sm font-medium">Nenhuma notificação</div>
