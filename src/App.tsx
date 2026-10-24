@@ -61,6 +61,7 @@ import {
 import { supabase } from './lib/supabase';
 import { FlowFilterBar, EMPTY_FLOW_FILTER, filterFlowActions, filterFlowTasks, type FlowFilter } from './FlowFilters';
 import { useWopEstrutura, WopCodeFields, WopStatusBadge, solicitarConviteWop, consultarStatusWop, subordinateSectorIds } from './WopEstrutura';
+import { TaskScopeBar, EMPTY_TASK_SCOPE, ME as TASK_SCOPE_ME, filterTasksByScope, taskScopeActive, areaOfSector, type TaskScopeFilter, type TaskScopeCtx } from './TaskScope';
 import { BrandMark, BrandLogo, PA_LOGO_ROUND } from './brand';
 import { readSsoFromUrl } from './lib/ssoUrl';
 import { showLocalNotification } from './lib/pwa';
@@ -980,7 +981,7 @@ export default function App() {
     if (!userEmail || users.length === 0) return null;
     return users.find(u => u.email?.toLowerCase().trim() === userEmail.toLowerCase().trim());
   }, [users, userEmail]);
-  const wopArvore = useWopEstrutura(currentUser?.role === 'sector_coordinator' || currentView === 'new-action' || currentView === 'edit-action' || currentView === 'kanban' || currentView === 'timeline');
+  const wopArvore = useWopEstrutura(currentUser?.role === 'sector_coordinator' || currentView === 'new-action' || currentView === 'edit-action' || currentView === 'kanban' || currentView === 'timeline' || currentView === 'dashboard' || currentView === 'daily');
   // Setores que o Coordenador enxerga e gerencia: o dele e os subordinados na árvore do Wop (na missão dele).
   // Sem espelho sincronizado, vale só o próprio setor. O banco aplica a mesma regra (pa_sector_in_scope).
   const mySubSectorIds = useMemo(
@@ -1191,6 +1192,35 @@ export default function App() {
     
     return false;
   };
+
+  // Escopo das Tarefas (Dashboard e aba Minhas Tarefas): eu + membros submissos a mim, com níveis, áreas e ministérios deles.
+  // Fica depois de canManageUser e de currentUser (regra do currentUser declarado na linha ~980).
+  const taskScope = useMemo<TaskScopeCtx>(() => {
+    const me = currentUser;
+    const order: Record<string, number> = { admin: 4, regional_coordinator: 3, mission_coordinator: 2, sector_coordinator: 1, user: 0 };
+    const myLevel = order[me?.role || ''] ?? -1;
+    const inScope = (u: User) => {
+      if (me && u.id === me.id) return true;
+      if (canManageUser(u)) return true;
+      if (me?.role === 'sector_coordinator') {
+        return (order[u.role] ?? 0) < myLevel && String(u.mission_id) === String(me.mission_id) && !!u.sector_id && mySubSectorIds.has(String(u.sector_id));
+      }
+      return false;
+    };
+    const people = users.filter(inScope).map(u => ({ id: u.id, name: u.name, role: u.role, sector_id: u.sector_id || null }));
+    const secById = new Map((sectors as any[]).map(x => [String(x.id), x]));
+    const areaOfPerson = (p: { sector_id?: string | null }) => areaOfSector(p.sector_id ? secById.get(String(p.sector_id)) : null, wopArvore.nos);
+    const levels = Array.from(new Set(people.map(p => p.role).filter(Boolean) as string[])).sort((a, b) => (order[b] ?? 0) - (order[a] ?? 0));
+    const areas = Array.from(new Set(people.map(areaOfPerson).filter(Boolean) as string[]));
+    const sectorIdsWithPeople = new Set(people.map(p => p.sector_id).filter(Boolean).map(String));
+    const sectorOptions = (sectors as any[]).filter(x => sectorIdsWithPeople.has(String(x.id)));
+    const sectorIdsFor = (id: string) => {
+      const below = subordinateSectorIds({ sector_id: id, mission_id: me?.role === 'admin' ? null : (me as any)?.mission_id ?? null }, sectors as any, wopArvore.nos, wopArvore.pais);
+      below.add(String(id));
+      return below;
+    };
+    return { meId: me?.id ?? null, people, levels, areas, sectorOptions, areaOfPerson, sectorIdsFor };
+  }, [users, currentUser, sectors, mySubSectorIds, wopArvore.nos, wopArvore.pais, isAdmin, isPrimaryAdmin]);
 
   // Tarefa 03: papéis que o usuário logado pode atribuir (estritamente abaixo do seu)
   const canAssignRole = (role: string) => {
@@ -3840,6 +3870,7 @@ export default function App() {
                 canManageUser={canManageUser}
                 onRefresh={fetchAllData}
                 focusTaskId={focusDailyTaskId}
+                taskScope={taskScope}
               />
             )}
 
@@ -4162,6 +4193,7 @@ export default function App() {
             allTasks={tasks}
             users={users}
             years={years}
+            taskScope={taskScope}
             onOpenDailyTask={(id) => { setFocusDailyTaskId(id); setCurrentView('daily'); }}
             onOpenAction={(id) => { setSelectedActionId(id); setFocusActionTaskId(null); setCurrentView('action-details'); }}
             onOpenTimeline={(f, sc) => {
@@ -8372,8 +8404,9 @@ function TimelineView({
 
 // ===== Tarefa 05 — Rotina da coordenação: tarefas do dia a dia =====
 function DailyTasksView({
-  tasks, users, currentUser, isAdmin, canManageUser, onRefresh, focusTaskId
+  tasks, users, currentUser, isAdmin, canManageUser, onRefresh, focusTaskId, taskScope
 }: {
+  taskScope: TaskScopeCtx;
   tasks: Task[];
   users: User[];
   currentUser: User | null;
@@ -8402,14 +8435,17 @@ function DailyTasksView({
   const daily = useMemo(() => tasks.filter(t => !t.action_id), [tasks]);
   const mine = useMemo(() => daily.filter(t => t.responsible_id === currentUser?.id), [daily, currentUser]);
   const assigned = useMemo(() => daily.filter(t => t.responsible_id !== currentUser?.id), [daily, currentUser]);
-  const list = (tab === 'mine' || !isCoordinator ? mine : assigned)
+  const [sf, setSf] = useState<TaskScopeFilter>(EMPTY_TASK_SCOPE);
+  // Mesmo filtro do Dashboard (membros submissos, nível, área, ministério), aplicado nas tarefas que passei.
+  const assignedScoped = useMemo(() => taskScopeActive(sf) ? filterTasksByScope(assigned, sf, taskScope) : assigned, [assigned, sf, taskScope]);
+  const list = (tab === 'mine' || !isCoordinator ? mine : assignedScoped)
     .filter(t => filter === 'done' ? (t.status === 'realizado' || t.status === 'cancelado') : (t.status !== 'realizado' && t.status !== 'cancelado'))
     .sort((a, b) => String(a.due_date || '9999').localeCompare(String(b.due_date || '9999')));
 
   useEffect(() => {
     if (!focusTaskId) return;
     const t = daily.find(x => x.id === focusTaskId);
-    if (t && t.responsible_id !== currentUser?.id && isCoordinator) setTab('assigned');
+    if (t && t.responsible_id !== currentUser?.id && isCoordinator) { setTab('assigned'); setSf(EMPTY_TASK_SCOPE); }
   }, [focusTaskId, daily, currentUser, isCoordinator]);
 
   const assignable = users.filter(u => u.id === currentUser?.id || canManageUser(u));
@@ -8507,6 +8543,10 @@ function DailyTasksView({
           </button>
         )}
       </div>
+
+      {isCoordinator && tab === 'assigned' && (
+        <TaskScopeBar filter={sf} onChange={setSf} ctx={taskScope} showMine={false} />
+      )}
 
       <div className="flex gap-2">
         {(['open', 'done'] as const).map(f => (
@@ -9228,10 +9268,13 @@ function RoutinePanel({
   );
 }
 
-function MyTasksBoard({ tasks, onOpenTask }: { tasks: Task[]; onOpenTask: (t: Task) => void }) {
+// "Tarefas" = só as tarefas da aba Minhas Tarefas (as que não são ligadas a uma ação). As ligadas a ações são "Atividades".
+// Mesmo filtro (membros submissos, nível, área, ministério) da aba. Quadro compacto: cada coluna rola por dentro.
+function MyTasksBoard({ tasks, scope, onOpenTask }: { tasks: Task[]; scope: TaskScopeCtx; onOpenTask: (t: Task) => void }) {
   const [collapsed, toggleCollapsed] = useCollapsed('minhas-tarefas');
   const [filter, setFilter] = useState<'all' | Task['status']>('all');
   const [q, setQ] = useState('');
+  const [sf, setSf] = useState<TaskScopeFilter>({ ...EMPTY_TASK_SCOPE, memberId: TASK_SCOPE_ME });
   const today = new Date().toLocaleDateString('en-CA');
   const cols: { id: Task['status']; label: string; cls: string }[] = [
     { id: 'a realizar', label: 'A realizar', cls: 'bg-brand-50 text-brand-600' },
@@ -9239,52 +9282,56 @@ function MyTasksBoard({ tasks, onOpenTask }: { tasks: Task[]; onOpenTask: (t: Ta
     { id: 'impedido', label: 'Impedido', cls: 'bg-orange-50 text-orange-600' },
     { id: 'realizado', label: 'Realizado', cls: 'bg-emerald-50 text-emerald-600' }
   ];
-  const visible = useMemo(() => tasks.filter(t =>
+  const scoped = useMemo(() => filterTasksByScope(tasks, sf, scope), [tasks, sf, scope]);
+  const visible = useMemo(() => scoped.filter(t =>
     t.status !== 'cancelado' &&
     (filter === 'all' || t.status === filter) &&
     (!q.trim() || t.title.toLowerCase().includes(q.trim().toLowerCase()))
-  ), [tasks, filter, q]);
+  ), [scoped, filter, q]);
   const shownCols = filter === 'all' ? cols : cols.filter(c => c.id === filter);
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <button type="button" onClick={toggleCollapsed} aria-expanded={!collapsed} className="flex w-full items-center gap-2 px-1 text-left">
         <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
-        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Minhas tarefas</span>
+        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Tarefas</span>
         <span className="h-px flex-1 bg-slate-100"></span>
         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{visible.length}</span>
       </button>
       {!collapsed && (<>
+      <TaskScopeBar filter={sf} onChange={setSf} ctx={scope} />
       <div className="flex flex-wrap items-center gap-2">
         {[{ id: 'all', label: 'Todas' }, ...cols].map(c => (
           <button key={c.id} type="button" onClick={() => setFilter(c.id as any)}
-            className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all ${filter === c.id ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-500 border-slate-200 hover:border-brand-200'}`}>
+            className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all ${filter === c.id ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-500 border-slate-200 hover:border-brand-200'}`}>
             {c.label}
           </button>
         ))}
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar tarefa..."
-          className="ml-auto min-w-0 w-full sm:w-56 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 outline-none focus:border-brand-500" />
+          className="ml-auto min-w-0 w-full sm:w-48 px-3 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 outline-none focus:border-brand-500" />
       </div>
-      <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
+      <div className="flex items-start gap-2 overflow-x-auto pb-1 snap-x">
         {shownCols.map(col => {
           const items = visible.filter(t => t.status === col.id).sort((a, b) => String(a.due_date || '9999').localeCompare(String(b.due_date || '9999')));
           return (
-            <div key={col.id} className="snap-start shrink-0 w-72 sm:flex-1 sm:min-w-[14rem] bg-slate-50/70 rounded-2xl p-3 space-y-2 border border-slate-100">
-              <div className="flex items-center justify-between">
-                <span className={`px-2 py-1 rounded-full text-[10px] font-black uppercase ${col.cls}`}>{col.label}</span>
+            <div key={col.id} className="snap-start shrink-0 w-64 sm:flex-1 sm:min-w-[12rem] bg-slate-50/70 rounded-2xl p-2 space-y-1.5 border border-slate-100">
+              <div className="flex items-center justify-between px-1">
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${col.cls}`}>{col.label}</span>
                 <span className="text-[10px] font-black text-slate-400">{items.length}</span>
               </div>
-              {items.length === 0 ? (
-                <p className="text-xs text-slate-300 font-medium text-center py-4">Vazio</p>
-              ) : items.map(t => {
-                const d = String(t.due_date || '').slice(0, 10);
-                const late = col.id !== 'realizado' && !!d && d < today;
-                return (
-                  <button key={t.id} type="button" onClick={() => onOpenTask(t)} className="w-full text-left bg-white p-3 rounded-xl border border-slate-100 shadow-sm hover:border-brand-200 transition-all">
-                    <span className="block text-sm font-bold text-slate-800 line-clamp-2">{t.title}</span>
-                    <span className={`block text-[11px] font-bold mt-1 ${late ? 'text-rose-600' : 'text-slate-400'}`}>{d ? (late ? 'Atrasada · ' : '') + d.split('-').reverse().join('/') : 'Sem prazo'}</span>
-                  </button>
-                );
-              })}
+              <div className="max-h-52 overflow-y-auto space-y-1.5 pr-0.5">
+                {items.length === 0 ? (
+                  <p className="text-[11px] text-slate-300 font-medium text-center py-2">Vazio</p>
+                ) : items.map(t => {
+                  const d = String(t.due_date || '').slice(0, 10);
+                  const late = col.id !== 'realizado' && !!d && d < today;
+                  return (
+                    <button key={t.id} type="button" onClick={() => onOpenTask(t)} className="w-full text-left bg-white px-2.5 py-1.5 rounded-lg border border-slate-100 shadow-sm hover:border-brand-200 transition-all">
+                      <span className="block text-xs font-bold text-slate-800 truncate">{t.title}</span>
+                      <span className={`block text-[10px] font-bold ${late ? 'text-rose-600' : 'text-slate-400'}`}>{d ? (late ? 'Atrasada · ' : '') + d.split('-').reverse().join('/') : 'Sem prazo'}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           );
         })}
@@ -9309,11 +9356,13 @@ function DashboardView({
   allTasks,
   users,
   years,
+  taskScope,
   onOpenDailyTask,
   onOpenAction,
   onOpenTimeline,
   onOpenMember
 }: { 
+  taskScope: TaskScopeCtx,
   onOpenMember: (memberId: string) => void,
   onOpenTimeline: (f: TimelineStatusFilter, scope: { regionalId: string; missionId: string }) => void,
   allTasks: Task[],
@@ -9644,8 +9693,9 @@ function DashboardView({
       </div>
 
       <MyTasksBoard
-        tasks={routineTasks.filter(t => t.responsible_id === currentUser?.id)}
-        onOpenTask={(t) => (t.action_id ? onOpenAction(t.action_id) : onOpenDailyTask(t.id))}
+        tasks={routineTasks.filter(t => !t.action_id)}
+        scope={taskScope}
+        onOpenTask={(t) => onOpenDailyTask(t.id)}
       />
 
       <RoutinePanel
@@ -9865,6 +9915,9 @@ function ActionDetailsView({
   missions: Mission[]
 }) {
   const [sortBy, setSortBy] = useState<'creation' | 'status' | 'date'>('creation');
+  // Checklist das atividades: oculto por padrão; abre quando a pessoa escolhe (ou vem de uma notificação da atividade).
+  const [openChecklists, setOpenChecklists] = useState<Set<string>>(() => new Set(focusTaskId ? [String(focusTaskId)] : []));
+  const toggleChecklist = (id: string) => setOpenChecklists(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   const sortedTasks = useMemo(() => {
     const tasks = [...(action?.tasks || [])];
@@ -10094,19 +10147,31 @@ function ActionDetailsView({
                     </a>
                   </div>
                   
-                  {/* Checklist Section */}
-                  {task.checklist && task.checklist.length > 0 && (
+                  {/* Checklist Section: só aparece se a pessoa escolher */}
+                  {((task.checklist && task.checklist.length > 0) || canManageTask(task, action)) && (
+                    <button
+                      type="button"
+                      onClick={() => toggleChecklist(task.id)}
+                      aria-expanded={openChecklists.has(task.id)}
+                      className="mt-3 text-[11px] font-bold text-brand-600 hover:text-brand-700 flex items-center gap-1.5"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {openChecklists.has(task.id) ? 'Ocultar checklist' : 'Mostrar checklist'}
+                      {(task.checklist || []).length > 0 && <span className="text-slate-400">({(task.checklist || []).filter(c => c.completed).length}/{(task.checklist || []).length})</span>}
+                    </button>
+                  )}
+                  {openChecklists.has(task.id) && (
                     <div className="mt-4 space-y-3 bg-slate-50/50 p-4 rounded-2xl border border-slate-100">
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-[10px] font-bold uppercase tracking-widest text-slate-400">Progresso do Checklist</span>
                         <span className="text-[10px] font-bold text-brand-600 bg-brand-50 px-2 py-0.5 rounded-full">
-                          {Math.round(((task.checklist || []).filter(c => c.completed).length / (task.checklist || []).length) * 100)}%
+                          {Math.round(((task.checklist || []).filter(c => c.completed).length / Math.max(1, (task.checklist || []).length)) * 100)}%
                         </span>
                       </div>
                       <div className="w-full bg-slate-200 h-1 rounded-full overflow-hidden">
                         <motion.div 
                           initial={{ width: 0 }}
-                          animate={{ width: `${((task.checklist || []).filter(c => c.completed).length / (task.checklist || []).length) * 100}%` }}
+                          animate={{ width: `${((task.checklist || []).filter(c => c.completed).length / Math.max(1, (task.checklist || []).length)) * 100}%` }}
                           className="bg-brand-500 h-full"
                         />
                       </div>
