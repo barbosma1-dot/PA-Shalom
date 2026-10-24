@@ -49,6 +49,9 @@ export async function callWopRpc(
       // Detalhe técnico (status e código do PostgREST) só para facilitar o diagnóstico; nunca inclui a chave.
       const detail: any = await res.json().catch(() => null);
       const info = `HTTP ${res.status}${detail?.code ? ` ${String(detail.code).slice(0, 20)}` : ""}${detail?.message ? `: ${String(detail.message).slice(0, 140)}` : ""}`;
+      if (res.status === 530 || res.status === 522 || res.status === 523 || res.status === 521) {
+        return { ok: false, status: 502, error: `O endereço do banco do Wop não respondeu (HTTP ${res.status}). Confira se WOP_SUPABASE_URL está certo no Cloudflare (https://<projeto>.supabase.co, sem /rest/v1) e se o projeto não está pausado.` };
+      }
       return { ok: false, status: 502, error: unauthorized ? "O Wop recusou a chave de integração." : `O Wop não respondeu como esperado (${info}).` };
     }
     return { ok: true, data: await res.json() };

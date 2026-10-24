@@ -44,6 +44,9 @@ export async function callPoRpc(
       // Detalhe técnico (status e código do PostgREST) só para facilitar o diagnóstico; nunca inclui a chave.
       const detail: any = await res.json().catch(() => null);
       const info = `HTTP ${res.status}${detail?.code ? ` ${String(detail.code).slice(0, 20)}` : ""}${detail?.message ? `: ${String(detail.message).slice(0, 140)}` : ""}`;
+      if (res.status === 530 || res.status === 522 || res.status === 523 || res.status === 521) {
+        return { ok: false, status: 502, error: `O endereço do banco do PO não respondeu (HTTP ${res.status}). Confira se PO_SUPABASE_URL está certo no Cloudflare (https://<projeto>.supabase.co, sem /rest/v1) e se o projeto não está pausado.` };
+      }
       return { ok: false, status: 502, error: unauthorized ? "O PO recusou a chave de integração." : `O PO não respondeu como esperado (${info}).` };
     }
     return { ok: true, data: await res.json() };
