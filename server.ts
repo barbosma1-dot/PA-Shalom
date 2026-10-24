@@ -5,6 +5,7 @@ import { createServer as createViteServer } from "vite";
 import dotenv from "dotenv";
 import { createClient } from "@supabase/supabase-js";
 import { wopResource } from "./functions/api/integrations/_wop";
+import { wopEstruturaSync, wopConviteSolicitar, wopConviteStatus } from "./functions/api/integrations/_wopEstrutura";
 import { poBudget } from "./functions/api/integrations/_po";
 import { poSync } from "./functions/api/integrations/_posync";
 import { benfeitorProvidencia } from "./functions/api/integrations/_benfeitor";
@@ -191,6 +192,33 @@ async function startServer() {
       { userId: res.locals.user.id, caller: res.locals.caller, admin: adminSupabase },
       process.env as any,
       typeof req.query.year === "string" ? req.query.year : null
+    );
+    res.status(out.status).json(out.body);
+  });
+
+  // Estrutura do Wop (espelho no PA) e solicitação de códigos de convite; mesma lógica das Functions do Cloudflare.
+  app.post("/api/integrations/wop/estrutura/sync", checkManager, async (req, res) => {
+    const out = await wopEstruturaSync(
+      { userId: res.locals.user.id, caller: res.locals.caller, admin: adminSupabase },
+      process.env as any
+    );
+    res.status(out.status).json(out.body);
+  });
+
+  app.post("/api/integrations/wop/convite", checkManager, async (req, res) => {
+    const out = await wopConviteSolicitar(
+      { userId: res.locals.user.id, caller: res.locals.caller, admin: adminSupabase },
+      process.env as any,
+      req.body
+    );
+    res.status(out.status).json(out.body);
+  });
+
+  app.post("/api/integrations/wop/convite/status", checkManager, async (req, res) => {
+    const out = await wopConviteStatus(
+      { userId: res.locals.user.id, caller: res.locals.caller, admin: adminSupabase },
+      process.env as any,
+      req.body
     );
     res.status(out.status).json(out.body);
   });
