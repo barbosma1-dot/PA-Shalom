@@ -120,8 +120,16 @@ const NIVEIS_GUIADO: Array<{ k: 'coordenador' | 'nucleo' | 'membro'; t: string; 
   { k: 'membro', t: 'Membro', role: 'user' }
 ];
 // Nós cujo coordenador tem cargo próprio no catálogo, com nome diferente do nó.
-const CARGO_COORD_DO_NO: Record<string, string> = { 'nucleo apostolico': 'cap-coordenador-apostolico' };
-const ROTULO_COORD: Record<string, string> = { 'cap-coordenador-apostolico': 'Coordenador Apostólico' };
+const CARGO_COORD_DO_NO: Record<string, string> = {
+  'nucleo apostolico': 'cap-coordenador-apostolico',
+  'grupos de oracao': 'pastor-grupo-de-oracao',
+  'celulas da alianca': 'formador-comunitario-cal'
+};
+const ROTULO_COORD: Record<string, string> = {
+  'cap-coordenador-apostolico': 'Coordenador Apostólico',
+  'pastor-grupo-de-oracao': 'Pastor',
+  'formador-comunitario-cal': 'Formador Comunitário'
+};
 const norm = (s: string) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 // Nós que são só "casca" da estrutura (a missão, a regional, o conselho, a área): não são ministérios.
 const ESTRUTURAL = /^(area|missao|regional|conselho|conselho_local|conselho_regional|raiz|root)$/;
