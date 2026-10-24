@@ -1,7 +1,7 @@
 // Estrutura do Wop dentro do PA: espelho (wop_nos / wop_funcoes), sincronização e pedido de códigos por cargo.
 // A leitura do espelho é direta no banco do PA (RLS: select para logados). Sincronizar e solicitar códigos
 // passam pelo servidor, que guarda a chave do Wop.
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './lib/supabase';
 
 export type PaRole = 'admin' | 'regional_coordinator' | 'mission_coordinator' | 'sector_coordinator' | 'user';
@@ -86,18 +86,219 @@ export function useWopEstrutura(enabled: boolean) {
   return { nos, funcoes, pais, loading, syncing, msg, sync, reload: load };
 }
 
-// Seleção de cargo e nó para gerar o código. O nível do PA vem do cargo; missão e regional vêm do nó.
+// ---------------------------------------------------------------------------------------------
+// Geração de código em passos (modo guiado). Cada passo depende do anterior e o que é automático
+// fica travado:
+//   Abrangência (Regional/Local) → Regional → Missão → Área → Ministério/Função → Nível
+// Só Administrador e Responsável Regional escolhem a abrangência e a missão; os demais são sempre Local,
+// na própria regional e missão. O modo avançado mantém o formato antigo (por cargo do Wop).
+// ---------------------------------------------------------------------------------------------
+export interface CodeSelection {
+  guided: boolean; ready: boolean;
+  funcaoSlug: string; noId: string;
+  role?: PaRole; regionalId?: string; missionId?: string;
+}
+export const EMPTY_CODE_SELECTION: CodeSelection = { guided: true, ready: false, funcaoSlug: '', noId: '' };
+
+const AREAS_GUIADO: Array<{ k: string; t: string }> = [
+  { k: 'missionario', t: 'Missionária / Comunitária / Estratégica' },
+  { k: 'apostolico', t: 'Apostólica' },
+  { k: 'financeiro', t: 'Financeira' },
+  { k: 'formativo', t: 'Formativa' }
+];
+const NIVEIS_GUIADO: Array<{ k: 'coordenador' | 'nucleo' | 'membro'; t: string; role: PaRole }> = [
+  { k: 'coordenador', t: 'Coordenador', role: 'sector_coordinator' },
+  { k: 'nucleo', t: 'Núcleo', role: 'user' },
+  { k: 'membro', t: 'Membro', role: 'user' }
+];
+const norm = (s: string) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+// Nós que são só "casca" da estrutura (a missão, a regional, o conselho, a área): não são ministérios.
+const ESTRUTURAL = /^(area|missao|regional|conselho|conselho_local|conselho_regional|raiz|root)$/;
+
+// Ordena os nós como árvore (pai, depois filhos) e devolve a profundidade para recuar o texto.
+function ordenarArvore(lista: WopNo[], pais: Array<{ child_id: string; parent_id: string }>): Array<{ n: WopNo; depth: number }> {
+  const ids = new Set(lista.map(n => n.id));
+  const kids = new Map<string, WopNo[]>();
+  const temPai = new Set<string>();
+  const byId = new Map(lista.map(n => [n.id, n] as const));
+  for (const e of pais) {
+    if (!ids.has(e.child_id) || !ids.has(e.parent_id)) continue;
+    temPai.add(e.child_id);
+    kids.set(e.parent_id, [...(kids.get(e.parent_id) || []), byId.get(e.child_id) as WopNo]);
+  }
+  const byOrdem = (a: WopNo, b: WopNo) => (a.ordem ?? 0) - (b.ordem ?? 0) || a.nome.localeCompare(b.nome);
+  const out: Array<{ n: WopNo; depth: number }> = [];
+  const seen = new Set<string>();
+  const visita = (n: WopNo, depth: number) => {
+    if (seen.has(n.id)) return;
+    seen.add(n.id); out.push({ n, depth });
+    for (const c of (kids.get(n.id) || []).sort(byOrdem)) visita(c, depth + 1);
+  };
+  for (const r of lista.filter(n => !temPai.has(n.id)).sort(byOrdem)) visita(r, 0);
+  for (const n of lista.sort(byOrdem)) visita(n, 0); // sobras (ciclos)
+  return out;
+}
+
 export function WopCodeFields(props: {
-  nos: WopNo[]; funcoes: WopFuncao[];
+  nos: WopNo[]; funcoes: WopFuncao[]; pais: Array<{ child_id: string; parent_id: string }>;
   missions: Array<{ id: string; name: string; regional_id?: string }>;
   regionals: Array<{ id: string; name: string }>;
   me: { role?: PaRole; mission_id?: string; regional_id?: string } | null;
   isAdmin: boolean;
   canAssignRole: (role: string) => boolean;
-  funcaoSlug: string; noId: string;
-  onChange: (v: { funcaoSlug: string; noId: string }) => void;
+  value: CodeSelection;
+  onChange: (v: CodeSelection) => void;
 }) {
-  const { nos, funcoes, missions, regionals, me, isAdmin, canAssignRole, funcaoSlug, noId, onChange } = props;
+  const { nos, funcoes, pais, missions, regionals, me, isAdmin, canAssignRole, value, onChange } = props;
+  const [guided, setGuided] = useState(true);
+  const [abr, setAbr] = useState<'regional' | 'local'>('local');
+  const [regionalSel, setRegionalSel] = useState('');
+  const [missionSel, setMissionSel] = useState('');
+  const [area, setArea] = useState('');
+  const [noId, setNoId] = useState('');
+  const [nivel, setNivel] = useState<'' | 'coordenador' | 'nucleo' | 'membro'>('');
+  const cls = 'w-full px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 outline-none disabled:opacity-50';
+  const lbl = 'text-[10px] font-black uppercase text-slate-400';
+
+  // 1) Abrangência: quem não é Administrador nem Responsável Regional é sempre Local.
+  const podeRegional = isAdmin || me?.role === 'regional_coordinator';
+  const abrEf: 'regional' | 'local' = podeRegional ? abr : 'local';
+
+  // 2) Regional: a minha (travada) para quem não é Administrador.
+  const minhaRegional = String(me?.regional_id || missions.find(m => String(m.id) === String(me?.mission_id))?.regional_id || '');
+  const regionalEf = isAdmin ? regionalSel : minhaRegional;
+
+  // 3) Missão: só vale na abrangência Local. Quem é Regional/Admin escolhe dentro da regional; os demais usam a própria.
+  const missoesDaRegional = missions.filter(m => !regionalEf || String(m.regional_id) === regionalEf);
+  const missaoEf = abrEf === 'regional' ? '' : (podeRegional
+    ? (missoesDaRegional.some(m => String(m.id) === missionSel) ? missionSel : '')
+    : String(me?.mission_id || ''));
+
+  // 4) Área e 5) Ministério/Função: nós daquela área dentro do escopo escolhido.
+  const noDoEscopo = (n: WopNo) => abrEf === 'local'
+    ? !!missaoEf && String(n.pa_mission_id) === missaoEf
+    : !!regionalEf && !n.pa_mission_id && String(n.pa_regional_id) === regionalEf;
+  const ministerios = useMemo(() => {
+    if (!area) return [];
+    const lista = nos.filter(n => noDoEscopo(n) && n.area === area && !ESTRUTURAL.test(norm(n.tipo)));
+    return ordenarArvore(lista, pais);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nos, pais, area, abrEf, missaoEf, regionalEf]);
+  const noEf = ministerios.some(x => x.n.id === noId) ? noId : '';
+  const no = ministerios.find(x => x.n.id === noEf)?.n;
+
+  // 6) Nível: tenta achar o cargo equivalente no catálogo do Wop; sem ele, vai só nível + lugar.
+  const acharCargo = (k: string): WopFuncao | undefined => {
+    const exato = (nome: string) => funcoes.find(f => norm(f.nome) === nome);
+    if (k === 'nucleo') return exato('nucleo');
+    if (k === 'membro') return exato('membro');
+    return exato('coordenador') || (no ? funcoes.find(f => norm(f.nome).startsWith('coord') && norm(f.nome).includes(norm(no.nome))) : undefined);
+  };
+  const niveis = NIVEIS_GUIADO.map(n => {
+    const cargo = acharCargo(n.k);
+    const role = (cargo?.nivel_sugerido || n.role) as PaRole;
+    return { ...n, cargo, role, ok: canAssignRole(role) };
+  });
+  const nivelEf = niveis.find(n => n.k === nivel && n.ok);
+  const mission = missions.find(m => String(m.id) === missaoEf);
+  const regionalDoCodigo = abrEf === 'local' ? String(mission?.regional_id || regionalEf || '') : regionalEf;
+  const pronto = !!(nivelEf && no && (abrEf === 'local' ? missaoEf : regionalEf));
+
+  // Informa o pai só quando algo mudou (evita laço de atualização).
+  const chave = guided ? JSON.stringify([pronto, noEf, nivelEf?.k, nivelEf?.cargo?.slug, nivelEf?.role, regionalDoCodigo, missaoEf]) : '';
+  const last = useRef('');
+  const cb = useRef(onChange); cb.current = onChange;
+  useEffect(() => {
+    if (!guided || last.current === chave) return;
+    last.current = chave;
+    cb.current(pronto && nivelEf
+      ? { guided: true, ready: true, funcaoSlug: nivelEf.cargo?.slug || '', noId: noEf, role: nivelEf.role, regionalId: regionalDoCodigo || undefined, missionId: missaoEf || undefined }
+      : { guided: true, ready: false, funcaoSlug: '', noId: '' });
+  }, [chave, guided]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  if (!guided) return <AdvancedFields {...props} onBackToGuided={() => { last.current = ''; setGuided(true); onChange(EMPTY_CODE_SELECTION); }} />;
+
+  const regionaisLista = regionals;
+  return (
+    <>
+      <div className="space-y-1">
+        <label className={lbl}>Nível (Regional / Local)</label>
+        <select className={cls} value={abrEf} disabled={!podeRegional} onChange={e => { setAbr(e.target.value as any); setMissionSel(''); setNoId(''); }}>
+          {podeRegional && <option value="regional">Regional</option>}
+          <option value="local">Local</option>
+        </select>
+        {!podeRegional && <p className="text-[10px] font-bold text-slate-400">Automático: Local.</p>}
+      </div>
+      <div className="space-y-1">
+        <label className={lbl}>Regional</label>
+        <select className={cls} value={regionalEf} disabled={!isAdmin} onChange={e => { setRegionalSel(e.target.value); setMissionSel(''); setNoId(''); }}>
+          {isAdmin && <option value="">{abrEf === 'regional' ? 'Escolha a regional…' : 'Todas'}</option>}
+          {regionaisLista.filter(r => isAdmin || String(r.id) === minhaRegional).map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
+          {!isAdmin && !regionaisLista.some(r => String(r.id) === minhaRegional) && <option value="">Sem regional</option>}
+        </select>
+        {!isAdmin && <p className="text-[10px] font-bold text-slate-400">Automático: a sua regional.</p>}
+      </div>
+      <div className="space-y-1">
+        <label className={lbl}>Missão</label>
+        <select className={cls} value={missaoEf} disabled={abrEf === 'regional' || !podeRegional} onChange={e => { setMissionSel(e.target.value); setNoId(''); }}>
+          {abrEf === 'regional' ? <option value="">Não se aplica</option> : (<>
+            {podeRegional && <option value="">Escolha a missão…</option>}
+            {(podeRegional ? missoesDaRegional : missions.filter(m => String(m.id) === missaoEf)).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+          </>)}
+        </select>
+        {abrEf === 'local' && !podeRegional && <p className="text-[10px] font-bold text-slate-400">Automático: a sua missão.</p>}
+      </div>
+      <div className="space-y-1">
+        <label className={lbl}>Área</label>
+        <select className={cls} value={area} onChange={e => { setArea(e.target.value); setNoId(''); }}>
+          <option value="">Escolha a área…</option>
+          {AREAS_GUIADO.map(a => <option key={a.k} value={a.k}>{a.t}</option>)}
+        </select>
+      </div>
+      <div className="space-y-1">
+        <label className={lbl}>Ministério / Função</label>
+        <select className={cls} value={noEf} disabled={!area || !(abrEf === 'local' ? missaoEf : regionalEf)} onChange={e => setNoId(e.target.value)}>
+          <option value="">{!area ? 'Escolha a área primeiro' : !(abrEf === 'local' ? missaoEf : regionalEf) ? (abrEf === 'local' ? 'Escolha a missão primeiro' : 'Escolha a regional primeiro') : ministerios.length ? 'Escolha o ministério…' : 'Nenhum ministério encontrado'}</option>
+          {ministerios.map(({ n, depth }) => <option key={n.id} value={n.id}>{'\u00A0\u00A0'.repeat(depth)}{depth ? '› ' : ''}{n.nome}</option>)}
+        </select>
+        {area && !!(abrEf === 'local' ? missaoEf : regionalEf) && !ministerios.length && (
+          <p className="text-[10px] font-bold text-amber-500">Sem nós nesta área. Sincronize a estrutura do Wop.</p>
+        )}
+      </div>
+      <div className="space-y-1">
+        <label className={lbl}>Nível (Coordenador / Núcleo / Membro)</label>
+        <select className={cls} value={nivelEf?.k || ''} disabled={!no} onChange={e => setNivel(e.target.value as any)}>
+          <option value="">{no ? 'Escolha o nível…' : 'Escolha o ministério primeiro'}</option>
+          {niveis.map(n => <option key={n.k} value={n.k} disabled={!n.ok}>{n.t}</option>)}
+        </select>
+      </div>
+      <div className="sm:col-span-2 lg:col-span-4 space-y-1">
+        {pronto && nivelEf && no && (
+          <p className="text-[11px] font-bold text-slate-500">
+            Código de {nivelEf.t} em {no.nome} · {abrEf === 'local' ? (mission?.name || 'missão') : (regionals.find(r => String(r.id) === regionalEf)?.name || 'regional')}.
+            {' '}Nível no PA: {ROLE_LABEL[nivelEf.role] || nivelEf.role}.
+            {!nivelEf.cargo && ' Não há cargo equivalente no catálogo do Wop; o pedido segue só com o lugar e o nível.'}
+          </p>
+        )}
+        <button type="button" onClick={() => { setGuided(false); onChange({ guided: false, ready: false, funcaoSlug: '', noId: '' }); }}
+          className="text-[10px] font-bold text-brand-600 hover:underline">Modo avançado: escolher por cargo do Wop</button>
+      </div>
+    </>
+  );
+}
+
+// Formato antigo (cargo + lugar na estrutura), mantido para casos como Responsável Regional/Local e Gestor Estratégico.
+function AdvancedFields(props: {
+  nos: WopNo[]; funcoes: WopFuncao[];
+  missions: Array<{ id: string; name: string; regional_id?: string }>;
+  regionals: Array<{ id: string; name: string }>;
+  me: { role?: PaRole; mission_id?: string; regional_id?: string } | null;
+  isAdmin: boolean; canAssignRole: (role: string) => boolean;
+  value: CodeSelection; onChange: (v: CodeSelection) => void; onBackToGuided: () => void;
+}) {
+  const { nos, funcoes, missions, regionals, me, isAdmin, canAssignRole, value, onChange, onBackToGuided } = props;
+  const funcaoSlug = value.funcaoSlug, noId = value.noId;
+  const set = (v: { funcaoSlug: string; noId: string }) => onChange({ guided: false, ready: false, ...v });
 
   const myMissionIds = new Set(missions.filter(m => me?.regional_id && String(m.regional_id) === String(me.regional_id)).map(m => String(m.id)));
   const noVisivel = (n: WopNo) => {
@@ -111,8 +312,6 @@ export function WopCodeFields(props: {
     if (f.slug === 'gestor-estrategico') return isAdmin || me?.role === 'mission_coordinator'; // só o Responsável Local nomeia
     return canAssignRole(f.nivel_sugerido);
   };
-
-  // Conexão cargo -> nó -> nível: o lugar escolhido deve ser da mesma área do cargo. Se nenhum nó bater, mostra todos (não trava).
   const cargoEscolhido = funcoes.find(f => f.slug === funcaoSlug);
   const nosVisiveis = nos.filter(noVisivel);
   const nosDaArea = cargoEscolhido?.area ? nosVisiveis.filter(n => !n.area || n.area === cargoEscolhido.area) : nosVisiveis;
@@ -130,7 +329,7 @@ export function WopCodeFields(props: {
     <>
       <div className="space-y-1">
         <label className="text-[10px] font-black uppercase text-slate-400">Cargo (Wop)</label>
-        <select className={cls} value={funcaoSlug} onChange={e => onChange({ funcaoSlug: e.target.value, noId })}>
+        <select className={cls} value={funcaoSlug} onChange={e => set({ funcaoSlug: e.target.value, noId })}>
           <option value="">Só nível (sem cargo)</option>
           {areas.map(a => (
             <optgroup key={a} label={AREA_LABEL[a] || 'Geral'}>
@@ -141,13 +340,16 @@ export function WopCodeFields(props: {
       </div>
       <div className="space-y-1">
         <label className="text-[10px] font-black uppercase text-slate-400">Lugar na estrutura</label>
-        <select className={cls} value={noId} onChange={e => onChange({ funcaoSlug, noId: e.target.value })} disabled={!funcaoSlug}>
+        <select className={cls} value={noId} onChange={e => set({ funcaoSlug, noId: e.target.value })} disabled={!funcaoSlug}>
           <option value="">{funcaoSlug ? 'Escolha o lugar…' : 'Escolha um cargo primeiro'}</option>
           {nosOk.map(n => <option key={n.id} value={n.id}>{label(n)}</option>)}
         </select>
         {cargoEscolhido && (
           <p className="text-[10px] font-bold text-slate-400">Nível no PA: {ROLE_LABEL[cargoEscolhido.nivel_sugerido] || cargoEscolhido.nivel_sugerido}. O PA envia o pedido e o Wop aprova.</p>
         )}
+      </div>
+      <div className="sm:col-span-2 lg:col-span-4">
+        <button type="button" onClick={onBackToGuided} className="text-[10px] font-bold text-brand-600 hover:underline">Voltar ao modo guiado</button>
       </div>
     </>
   );

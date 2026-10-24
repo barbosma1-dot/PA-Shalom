@@ -60,7 +60,7 @@ import {
 } from 'recharts';
 import { supabase } from './lib/supabase';
 import { FlowFilterBar, EMPTY_FLOW_FILTER, filterFlowActions, filterFlowTasks, type FlowFilter } from './FlowFilters';
-import { useWopEstrutura, WopCodeFields, WopStatusBadge, solicitarConviteWop, consultarStatusWop, subordinateSectorIds } from './WopEstrutura';
+import { useWopEstrutura, WopCodeFields, WopStatusBadge, solicitarConviteWop, consultarStatusWop, subordinateSectorIds, EMPTY_CODE_SELECTION, type CodeSelection } from './WopEstrutura';
 import { TaskScopeBar, EMPTY_TASK_SCOPE, ME as TASK_SCOPE_ME, filterTasksByScope, taskScopeActive, areaOfSector, type TaskScopeFilter, type TaskScopeCtx } from './TaskScope';
 import { BrandMark, BrandLogo, PA_LOGO_ROUND } from './brand';
 import { readSsoFromUrl } from './lib/ssoUrl';
@@ -6462,7 +6462,7 @@ function AdminView({
   onAddYear: () => void, onEditYear: (year: Year) => void, onDeleteYear: (id: string) => void,
   onAddRegional: () => void, onEditRegional: (regional: Regional) => void, onDeleteRegional: (id: string) => void,
   onAddMission: () => void, onEditMission: (mission: Mission) => void, onDeleteMission: (id: string) => void,
-  onGenerateCode: (role: User['role'], regionalId: string | null, missionId: string | null, sectorId: string | null, maxUses: number, wop?: { estruturaId: string; slug: string } | null) => Promise<void>,
+  onGenerateCode: (role: User['role'], regionalId: string | null, missionId: string | null, sectorId: string | null, maxUses: number, wop?: { estruturaId: string; slug: string | null } | null) => Promise<void>,
   onDeleteCode: (id: string) => void,
   onCodesRefreshed: (codes: AccessCode[]) => void,
   handleDatabaseError: (error: unknown, operationType: OperationType, path: string | null) => void,
@@ -6477,14 +6477,14 @@ function AdminView({
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
   const [isSubmittingCode, setIsSubmittingCode] = useState(false);
   const [codeRole, setCodeRole] = useState<User['role']>('user');
-  const [codeCargo, setCodeCargo] = useState({ funcaoSlug: '', noId: '' });
+  const [codeCargo, setCodeCargo] = useState<CodeSelection>(EMPTY_CODE_SELECTION);
   const [wopBusy, setWopBusy] = useState<string | null>(null);
   // Filtro PA/Wop da lista de códigos: o PA envia o pedido, o Wop aprova.
   const [codeWopFilter, setCodeWopFilter] = useState<'todos' | 'pendente' | 'autorizado' | 'problema' | 'sem_cargo'>('todos');
   const codeMatchesWopFilter = (c: AccessCode) => {
     if (codeWopFilter === 'todos') return true;
-    if (codeWopFilter === 'sem_cargo') return !c.wop_funcao_slug;
-    if (!c.wop_funcao_slug) return false;
+    if (codeWopFilter === 'sem_cargo') return !c.wop_funcao_slug && !c.wop_no_id;
+    if (!c.wop_funcao_slug && !c.wop_no_id) return false;
     if (codeWopFilter === 'problema') return c.wop_status === 'rejeitado' || c.wop_status === 'falhou' || c.wop_status === 'nao_enviado';
     return c.wop_status === codeWopFilter;
   };
@@ -6747,6 +6747,27 @@ function AdminView({
                     if (isSubmittingCode) return;
                     setIsSubmittingCode(true);
                     const fData = new FormData(e.currentTarget);
+                    const maxUses = Number(fData.get('max_uses')) || 1;
+                    if (codeCargo.guided) {
+                      // Modo guiado: nível, regional, missão, área, ministério e nível do membro já definem o código.
+                      const no = wopEst.nos.find(n => n.id === codeCargo.noId);
+                      if (!codeCargo.ready || !no || !codeCargo.role) {
+                        setIsSubmittingCode(false);
+                        window.alert('Preencha todos os passos: abrangência, missão, área, ministério e nível.');
+                        return;
+                      }
+                      // Setor do PA ligado ao ministério escolhido (pelo nome do nó), para o convidado já cair no setor certo.
+                      const setor = sectors.find(x => x.wop_no_nome && x.wop_no_nome === no.nome);
+                      await onGenerateCode(
+                        codeCargo.role as any, codeCargo.regionalId || null, codeCargo.missionId || null,
+                        setor ? String(setor.id) : null, maxUses,
+                        { estruturaId: no.id, slug: codeCargo.funcaoSlug || null }
+                      );
+                      setCodeCargo(EMPTY_CODE_SELECTION);
+                      setIsGeneratingCode(false);
+                      setIsSubmittingCode(false);
+                      return;
+                    }
                     const cargo = wopEst.funcoes.find(f => f.slug === codeCargo.funcaoSlug);
                     const no = wopEst.nos.find(n => n.id === codeCargo.noId);
                     if (cargo && !no) {
@@ -6761,19 +6782,19 @@ function AdminView({
                       cargo ? noRegional : (fData.get('regional_id') as any || null),
                       cargo ? noMission : (fData.get('mission_id') as any || null),
                       fData.get('sector_id') as any || null,
-                      Number(fData.get('max_uses')) || 1,
+                      maxUses,
                       cargo && no ? { estruturaId: no.id, slug: cargo.slug } : null
                     );
-                    setCodeCargo({ funcaoSlug: '', noId: '' });
+                    setCodeCargo(EMPTY_CODE_SELECTION);
                     setIsGeneratingCode(false);
                     setIsSubmittingCode(false);
                   }} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <WopCodeFields
-                      nos={wopEst.nos} funcoes={wopEst.funcoes} missions={missions as any} regionals={regionals}
+                      nos={wopEst.nos} funcoes={wopEst.funcoes} pais={wopEst.pais} missions={missions as any} regionals={regionals}
                       me={currentUser as any} isAdmin={isAdmin || isPrimaryAdmin} canAssignRole={adminCanAssign}
-                      funcaoSlug={codeCargo.funcaoSlug} noId={codeCargo.noId} onChange={setCodeCargo}
+                      value={codeCargo} onChange={setCodeCargo}
                     />
-                    {!codeCargo.funcaoSlug && (<>
+                    {!codeCargo.guided && !codeCargo.funcaoSlug && (<>
                     <div className="space-y-1">
                       <label className="text-[10px] font-black uppercase text-slate-400">Nível</label>
                       <select name="role" className="w-full px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 outline-none" value={codeRole} onChange={e => setCodeRole(e.target.value as any)}>
@@ -6821,7 +6842,7 @@ function AdminView({
                       <p className="text-[10px] font-black uppercase text-slate-500 truncate">{code.wop_funcao_slug ? (wopEst.funcoes.find(f => f.slug === code.wop_funcao_slug)?.nome || code.wop_funcao_slug) : ({ admin: 'Administrador', regional_coordinator: 'Responsável Regional', mission_coordinator: 'Responsável Local', sector_coordinator: 'Coordenador', user: 'Membro' } as Record<string, string>)[code.role]}</p>
                       {code.wop_no_id && <p className="text-[9px] font-bold text-slate-400 truncate">{wopEst.nos.find(n => n.id === code.wop_no_id)?.nome || ''}</p>}
                       <p className="text-[9px] font-bold text-slate-400">{code.current_uses} / {code.max_uses} usos</p>
-                      {code.wop_funcao_slug && <WopStatusBadge status={code.wop_status} msg={code.wop_msg} />}
+                      {(code.wop_funcao_slug || code.wop_no_id) && <WopStatusBadge status={code.wop_status} msg={code.wop_msg} />}
                       {code.wop_no_id && (code.wop_status === 'falhou' || code.wop_status === 'nao_enviado') && (
                         <button onClick={() => resendToWop(code)} disabled={wopBusy === code.id} className="block mt-1 text-[10px] font-bold text-brand-600 hover:underline disabled:opacity-50">Reenviar ao Wop</button>
                       )}
