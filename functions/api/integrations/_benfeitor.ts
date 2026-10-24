@@ -59,7 +59,10 @@ export async function callBenfeitorRpc(
     });
     if (!res.ok) {
       const unauthorized = res.status === 401 || res.status === 403 || res.status === 400;
-      return { ok: false, status: 502, error: unauthorized ? "O Benfeitor da Paz recusou a chave de integração." : "O Benfeitor da Paz não respondeu como esperado." };
+      // Detalhe técnico (status e código do PostgREST) só para facilitar o diagnóstico; nunca inclui a chave.
+      const detail: any = await res.json().catch(() => null);
+      const info = `HTTP ${res.status}${detail?.code ? ` ${String(detail.code).slice(0, 20)}` : ""}${detail?.message ? `: ${String(detail.message).slice(0, 140)}` : ""}`;
+      return { ok: false, status: 502, error: unauthorized ? "O Benfeitor da Paz recusou a chave de integração." : `O Benfeitor da Paz não respondeu como esperado (${info}).` };
     }
     return { ok: true, data: await res.json() };
   } catch {
