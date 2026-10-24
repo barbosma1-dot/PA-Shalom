@@ -9268,11 +9268,21 @@ function RoutinePanel({
   );
 }
 
-// "Tarefas" = só as tarefas da aba Minhas Tarefas (as que não são ligadas a uma ação). As ligadas a ações são "Atividades".
-// Mesmo filtro (membros submissos, nível, área, ministério) da aba. Quadro compacto: cada coluna rola por dentro.
-function MyTasksBoard({ tasks, scope, onOpenTask }: { tasks: Task[]; scope: TaskScopeCtx; onOpenTask: (t: Task) => void }) {
+// Dashboard: "Tarefas" (só as da aba Minhas Tarefas) OU "Checklist" (das atividades ligadas às ações), um de cada vez.
+// Mesmo filtro (membros submissos, nível, área, ministério) nas duas visões. Quadro compacto: cada coluna rola por dentro.
+function MyTasksBoard({ tasks, activities, scope, onOpenTask, onOpenAction }: {
+  tasks: Task[]; activities: Task[]; scope: TaskScopeCtx; onOpenTask: (t: Task) => void; onOpenAction: (actionId: string) => void;
+}) {
   const [collapsed, toggleCollapsed] = useCollapsed('minhas-tarefas');
+  const [view, setView] = useState<'tarefas' | 'checklist'>(() => {
+    try { return window.localStorage.getItem('pa.dash.tasksView') === 'checklist' ? 'checklist' : 'tarefas'; } catch { return 'tarefas'; }
+  });
+  const changeView = (v: 'tarefas' | 'checklist') => { setView(v); try { window.localStorage.setItem('pa.dash.tasksView', v); } catch { /* ignora */ } };
   const [filter, setFilter] = useState<'all' | Task['status']>('all');
+  const [ckFilter, setCkFilter] = useState<'open' | 'done' | 'all'>('open');
+  const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+  const [ckOverride, setCkOverride] = useState<Record<string, ChecklistItem[]>>({});
+  const [ckError, setCkError] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [sf, setSf] = useState<TaskScopeFilter>({ ...EMPTY_TASK_SCOPE, memberId: TASK_SCOPE_ME });
   const today = new Date().toLocaleDateString('en-CA');
@@ -9289,38 +9299,74 @@ function MyTasksBoard({ tasks, scope, onOpenTask }: { tasks: Task[]; scope: Task
     (!q.trim() || t.title.toLowerCase().includes(q.trim().toLowerCase()))
   ), [scoped, filter, q]);
   const shownCols = filter === 'all' ? cols : cols.filter(c => c.id === filter);
+
+  const itemsOf = (t: Task): ChecklistItem[] => ckOverride[t.id] || (Array.isArray(t.checklist) ? t.checklist : []);
+  const scopedActs = useMemo(() => filterTasksByScope(activities, sf, scope), [activities, sf, scope]);
+  const checklistActs = useMemo(() => scopedActs.filter(t => {
+    if (t.status === 'cancelado') return false;
+    const items = itemsOf(t);
+    if (!items.length) return false;
+    const pending = items.some(c => !c.completed);
+    if (ckFilter === 'open' && !pending) return false;
+    if (ckFilter === 'done' && pending) return false;
+    return !q.trim() || t.title.toLowerCase().includes(q.trim().toLowerCase());
+  }), [scopedActs, ckOverride, ckFilter, q]);
+  const ckTotal = useMemo(() => scopedActs.filter(t => t.status !== 'cancelado' && itemsOf(t).length > 0).length, [scopedActs, ckOverride]);
+
+  const toggleOpen = (id: string) => setOpenIds(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleItem = async (t: Task, itemId: string) => {
+    const before = itemsOf(t);
+    const next = before.map(c => c.id === itemId ? { ...c, completed: !c.completed } : c);
+    setCkOverride(o => ({ ...o, [t.id]: next }));
+    setCkError(null);
+    const { error } = await supabase.from('tasks').update({ checklist: JSON.stringify(next) }).eq('id', t.id);
+    if (error) {
+      setCkOverride(o => ({ ...o, [t.id]: before }));
+      setCkError('Não foi possível salvar o item. Você pode não ter permissão nesta atividade.');
+    }
+  };
+
+  const pill = (on: boolean) =>
+    `px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all ${on ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-500 border-slate-200 hover:border-brand-200'}`;
   return (
     <div className="space-y-3">
       <button type="button" onClick={toggleCollapsed} aria-expanded={!collapsed} className="flex w-full items-center gap-2 px-1 text-left">
         <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
-        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Tarefas</span>
+        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{view === 'tarefas' ? 'Tarefas' : 'Checklist'}</span>
         <span className="h-px flex-1 bg-slate-100"></span>
-        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{visible.length}</span>
+        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{view === 'tarefas' ? visible.length : checklistActs.length}</span>
       </button>
       {!collapsed && (<>
+      <div className="flex items-center gap-2" role="tablist" aria-label="Ver tarefas ou checklist">
+        <button type="button" role="tab" aria-selected={view === 'tarefas'} className={pill(view === 'tarefas')} onClick={() => changeView('tarefas')}>Tarefas ({scoped.filter(t => t.status !== 'cancelado').length})</button>
+        <button type="button" role="tab" aria-selected={view === 'checklist'} className={pill(view === 'checklist')} onClick={() => changeView('checklist')}>Checklist ({ckTotal})</button>
+      </div>
       <TaskScopeBar filter={sf} onChange={setSf} ctx={scope} />
       <div className="flex flex-wrap items-center gap-2">
-        {[{ id: 'all', label: 'Todas' }, ...cols].map(c => (
-          <button key={c.id} type="button" onClick={() => setFilter(c.id as any)}
-            className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all ${filter === c.id ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-500 border-slate-200 hover:border-brand-200'}`}>
-            {c.label}
-          </button>
-        ))}
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar tarefa..."
+        {view === 'tarefas'
+          ? [{ id: 'all', label: 'Todas' }, ...cols].map(c => (
+              <button key={c.id} type="button" onClick={() => setFilter(c.id as any)} className={pill(filter === c.id)}>{c.label}</button>
+            ))
+          : ([{ id: 'open', label: 'Com pendências' }, { id: 'done', label: 'Concluídos' }, { id: 'all', label: 'Todos' }] as const).map(c => (
+              <button key={c.id} type="button" onClick={() => setCkFilter(c.id)} className={pill(ckFilter === c.id)}>{c.label}</button>
+            ))}
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder={view === 'tarefas' ? 'Buscar tarefa...' : 'Buscar atividade...'}
           className="ml-auto min-w-0 w-full sm:w-48 px-3 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 outline-none focus:border-brand-500" />
       </div>
+
+      {view === 'tarefas' && (
       <div className="flex items-start gap-2 overflow-x-auto pb-1 snap-x">
         {shownCols.map(col => {
           const items = visible.filter(t => t.status === col.id).sort((a, b) => String(a.due_date || '9999').localeCompare(String(b.due_date || '9999')));
           return (
-            <div key={col.id} className="snap-start shrink-0 w-64 sm:flex-1 sm:min-w-[12rem] bg-slate-50/70 rounded-2xl p-2 space-y-1.5 border border-slate-100">
+            <div key={col.id} className="snap-start shrink-0 w-64 sm:flex-1 sm:min-w-[12rem] bg-slate-50/50 rounded-2xl p-2 space-y-1.5 border border-slate-100">
               <div className="flex items-center justify-between px-1">
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${col.cls}`}>{col.label}</span>
                 <span className="text-[10px] font-black text-slate-400">{items.length}</span>
               </div>
               <div className="max-h-52 overflow-y-auto space-y-1.5 pr-0.5">
                 {items.length === 0 ? (
-                  <p className="text-[11px] text-slate-300 font-medium text-center py-2">Vazio</p>
+                  <p className="text-[11px] text-slate-400 font-medium text-center py-2">Vazio</p>
                 ) : items.map(t => {
                   const d = String(t.due_date || '').slice(0, 10);
                   const late = col.id !== 'realizado' && !!d && d < today;
@@ -9336,6 +9382,51 @@ function MyTasksBoard({ tasks, scope, onOpenTask }: { tasks: Task[]; scope: Task
           );
         })}
       </div>
+      )}
+
+      {view === 'checklist' && (
+      <div className="max-h-[22rem] overflow-y-auto space-y-1.5 pr-0.5">
+        {ckError && <p className="p-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold">{ckError}</p>}
+        {checklistActs.length === 0 ? (
+          <p className="text-[11px] text-slate-400 font-medium text-center py-4">
+            {ckTotal === 0 ? 'Nenhuma atividade com checklist neste escopo.' : 'Nada neste filtro.'}
+          </p>
+        ) : checklistActs.map(t => {
+          const items = itemsOf(t);
+          const done = items.filter(c => c.completed).length;
+          const isOpen = openIds.has(t.id);
+          const d = String(t.due_date || '').slice(0, 10);
+          const late = t.status !== 'realizado' && !!d && d < today;
+          return (
+            <div key={t.id} className="bg-white rounded-xl border border-slate-100 shadow-sm">
+              <button type="button" onClick={() => toggleOpen(t.id)} aria-expanded={isOpen} className="w-full flex items-center gap-2 px-3 py-2 text-left">
+                <ChevronDown className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${isOpen ? '' : '-rotate-90'}`} />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-bold text-slate-800 truncate">{t.title}</span>
+                  <span className={`block text-[10px] font-bold ${late ? 'text-rose-600' : 'text-slate-400'}`}>
+                    {t.responsible_name ? `${t.responsible_name} · ` : ''}{d ? (late ? 'Atrasada · ' : '') + d.split('-').reverse().join('/') : 'Sem prazo'}
+                  </span>
+                </span>
+                <span className="text-[10px] font-black text-brand-600 bg-brand-50 px-2 py-0.5 rounded-full shrink-0">{done}/{items.length}</span>
+              </button>
+              {isOpen && (
+                <div className="px-3 pb-2.5 space-y-1.5 border-t border-slate-100 pt-2">
+                  {items.map(c => (
+                    <button key={c.id} type="button" onClick={() => toggleItem(t, c.id)} className="w-full flex items-center gap-2 text-left text-xs text-slate-700">
+                      {c.completed ? <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" /> : <Circle className="w-4 h-4 text-slate-300 shrink-0" />}
+                      <span className={c.completed ? 'line-through text-slate-400' : ''}>{c.title}</span>
+                    </button>
+                  ))}
+                  {t.action_id && (
+                    <button type="button" onClick={() => onOpenAction(t.action_id)} className="text-[11px] font-bold text-brand-600 hover:text-brand-700 pt-1">Abrir atividade</button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      )}
       </>)}
     </div>
   );
@@ -9694,8 +9785,10 @@ function DashboardView({
 
       <MyTasksBoard
         tasks={routineTasks.filter(t => !t.action_id)}
+        activities={routineTasks.filter(t => !!t.action_id)}
         scope={taskScope}
         onOpenTask={(t) => onOpenDailyTask(t.id)}
+        onOpenAction={onOpenAction}
       />
 
       <RoutinePanel

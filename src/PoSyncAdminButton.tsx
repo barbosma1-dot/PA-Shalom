@@ -55,7 +55,7 @@ export default function PoSyncAdminButton() {
   };
 
   if (!isAdmin) return null;
-  const btn = { fontSize: 12, padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' } as const;
+  const btn = { fontSize: 12, padding: '6px 10px', borderRadius: 8, border: '1px solid #cbd5e1', background: '#fff', color: '#0f172a', cursor: 'pointer' } as const;
   return (
     <div style={{ position: 'fixed', left: 12, bottom: 12, zIndex: 60, fontFamily: 'system-ui, sans-serif' }}>
       {open && (
