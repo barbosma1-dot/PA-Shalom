@@ -101,11 +101,18 @@ export interface CodeSelection {
 export const EMPTY_CODE_SELECTION: CodeSelection = { guided: true, ready: false, funcaoSlug: '', noId: '' };
 
 const AREAS_GUIADO: Array<{ k: string; t: string }> = [
-  { k: 'missionario', t: 'Missionária / Comunitária / Estratégica' },
-  { k: 'apostolico', t: 'Apostólica' },
-  { k: 'financeiro', t: 'Financeira' },
-  { k: 'formativo', t: 'Formativa' }
+  { k: 'missionaria', t: 'Missionária / Comunitária / Estratégica' },
+  { k: 'apostolica', t: 'Apostólica' },
+  { k: 'financeira', t: 'Financeira' },
+  { k: 'formativa', t: 'Formativa' }
 ];
+// Nós usam a área no feminino (apostolica); o catálogo de cargos usa o masculino (apostolico).
+const AREA_CARGO: Record<string, string> = { missionaria: 'missionario', apostolica: 'apostolico', financeira: 'financeiro', formativa: 'formativo' };
+// Cargos do Conselho Regional, por área.
+const CARGO_REGIONAL: Record<string, string> = {
+  missionaria: 'responsavel-regional', apostolica: 'animador-apostolico-regional',
+  financeira: 'economo-regional', formativa: 'animador-formativo-regional'
+};
 const NIVEIS_GUIADO: Array<{ k: 'coordenador' | 'nucleo' | 'membro'; t: string; role: PaRole }> = [
   { k: 'coordenador', t: 'Coordenador', role: 'sector_coordinator' },
   { k: 'nucleo', t: 'Núcleo', role: 'user' },
@@ -114,6 +121,7 @@ const NIVEIS_GUIADO: Array<{ k: 'coordenador' | 'nucleo' | 'membro'; t: string; 
 const norm = (s: string) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 // Nós que são só "casca" da estrutura (a missão, a regional, o conselho, a área): não são ministérios.
 const ESTRUTURAL = /^(area|missao|regional|conselho|conselho_local|conselho_regional|raiz|root)$/;
+const ESTRUTURAL_REGIONAL = /^(missao|regional|conselho|conselho_local|conselho_regional|raiz|root)$/; // no Regional, o nó da área é o próprio cargo
 
 // Ordena os nós como árvore (pai, depois filhos) e devolve a profundidade para recuar o texto.
 function ordenarArvore(lista: WopNo[], pais: Array<{ child_id: string; parent_id: string }>): Array<{ n: WopNo; depth: number }> {
@@ -180,7 +188,7 @@ export function WopCodeFields(props: {
     : !!regionalEf && !n.pa_mission_id && String(n.pa_regional_id) === regionalEf;
   const ministerios = useMemo(() => {
     if (!area) return [];
-    const lista = nos.filter(n => noDoEscopo(n) && n.area === area && !ESTRUTURAL.test(norm(n.tipo)));
+    const lista = nos.filter(n => noDoEscopo(n) && n.area === area && !(abrEf === 'regional' ? ESTRUTURAL_REGIONAL : ESTRUTURAL).test(norm(n.tipo)));
     return ordenarArvore(lista, pais);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nos, pais, area, abrEf, missaoEf, regionalEf]);
@@ -188,11 +196,21 @@ export function WopCodeFields(props: {
   const no = ministerios.find(x => x.n.id === noEf)?.n;
 
   // 6) Nível: tenta achar o cargo equivalente no catálogo do Wop; sem ele, vai só nível + lugar.
+  const semCoord = (nome: string) => norm(nome).replace(/^coord\.?\s*/, '').replace(/^coordenador(a)?\s+(de\s+)?/, '');
   const acharCargo = (k: string): WopFuncao | undefined => {
     const exato = (nome: string) => funcoes.find(f => norm(f.nome) === nome);
     if (k === 'nucleo') return exato('nucleo');
     if (k === 'membro') return exato('membro');
-    return exato('coordenador') || (no ? funcoes.find(f => norm(f.nome).startsWith('coord') && norm(f.nome).includes(norm(no.nome))) : undefined);
+    if (!no) return undefined;
+    if (abrEf === 'regional') return funcoes.find(f => f.slug === CARGO_REGIONAL[area]);
+    // Coordenador: o cargo "Coord. X" cujo X é o nome do ministério (ex.: Coord. Liturgia ↔ Liturgia);
+    // também vale quando o cargo se chama igual ao nó (Secretaria Vocacional). Respeita a área do cargo.
+    const nome = norm(no.nome);
+    return funcoes.find(f => {
+      if (f.area && f.area !== AREA_CARGO[area]) return false;
+      const c = semCoord(f.nome);
+      return c === nome || (c.startsWith(nome + ' ') && c.length > nome.length);
+    });
   };
   const niveis = NIVEIS_GUIADO.map(n => {
     const cargo = acharCargo(n.k);
