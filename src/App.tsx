@@ -8662,11 +8662,28 @@ async function fetchWop(resource: 'members' | 'indicators'): Promise<{ ok: true;
   }
 }
 
-function WopIndicatorsCard() {
+// Título dobrável: lembra no aparelho se a caixa está recolhida.
+function useCollapsed(key: string, initial = false): [boolean, () => void] {
+  const storageKey = `pa.dash.collapsed.${key}`;
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try { const v = window.localStorage.getItem(storageKey); return v === null ? initial : v === '1'; } catch { return initial; }
+  });
+  const toggle = useCallback(() => {
+    setCollapsed(c => {
+      const n = !c;
+      try { window.localStorage.setItem(storageKey, n ? '1' : '0'); } catch { /* sem armazenamento: vale só nesta sessão */ }
+      return n;
+    });
+  }, [storageKey]);
+  return [collapsed, toggle];
+}
+
+function WopIndicatorsCard({ regionalId = 'all', missionId = 'all', missions = [] }: { regionalId?: string; missionId?: string; missions?: Mission[] }) {
+  const [collapsed, toggleCollapsed] = useCollapsed('wop');
   const [loading, setLoading] = useState(true);
   const [hidden, setHidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [rows, setRows] = useState<WopMissionIndicator[]>([]);
+  const [allRows, setRows] = useState<WopMissionIndicator[]>([]);
 
   useEffect(() => {
     let alive = true;
@@ -8682,6 +8699,17 @@ function WopIndicatorsCard() {
 
   if (hidden) return null;
 
+  // Segue o filtro do Dashboard (regional e missão). O servidor já limita quem não é administrador às missões que pode ver.
+  const filterActive = (missionId && missionId !== 'all') || (regionalId && regionalId !== 'all');
+  const rows = allRows.filter(r => {
+    if (missionId && missionId !== 'all') return !!r.pa_mission_id && String(r.pa_mission_id) === String(missionId);
+    if (regionalId && regionalId !== 'all') {
+      const m = missions.find(x => String(x.id) === String(r.pa_mission_id));
+      return !!m && String(m.regional_id) === String(regionalId);
+    }
+    return true;
+  });
+
   const days = rows[0]?.window_days || 30;
   const totalActive = rows.reduce((n, r) => n + r.members_active, 0);
   const totalMeetings = rows.reduce((n, r) => n + r.meetings, 0);
@@ -8690,7 +8718,7 @@ function WopIndicatorsCard() {
     <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Wop Sh</h3>
+          <button type="button" onClick={toggleCollapsed} aria-expanded={!collapsed} className="flex items-center gap-2 text-left"><ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${collapsed ? '-rotate-90' : ''}`} /><h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Wop Sh</h3></button>
           <p className="text-[11px] text-slate-400 font-bold">Membros e presença nos últimos {days} dias</p>
         </div>
         {!loading && !error && rows.length > 0 && (
@@ -8700,10 +8728,11 @@ function WopIndicatorsCard() {
           </div>
         )}
       </div>
+      {!collapsed && (<>
       {loading && <p className="text-xs text-slate-400 font-bold">Carregando indicadores do Wop…</p>}
       {error && <p className="text-xs text-amber-600 font-bold">{error}</p>}
       {!loading && !error && rows.length === 0 && (
-        <p className="text-xs text-slate-400 font-bold">Nenhuma missão do Wop corresponde às suas missões no PA (o vínculo é pelo nome da missão).</p>
+        <p className="text-xs text-slate-400 font-bold">{filterActive && allRows.length > 0 ? 'Sem dados do Wop para o filtro escolhido.' : 'Nenhuma missão do Wop corresponde às suas missões no PA (o vínculo é pelo nome da missão).'}</p>
       )}
       {rows.length > 0 && (
         <div className="overflow-x-auto">
@@ -8734,6 +8763,7 @@ function WopIndicatorsCard() {
           </table>
         </div>
       )}
+      </>)}
     </div>
   );
 }
@@ -8763,6 +8793,7 @@ async function fetchPoBudget(year: number): Promise<{ ok: true; data: any } | { 
 const brl = (n: number) => n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 
 function PoBudgetCard({ actions, missions, years }: { actions: Action[], missions: Mission[], years: Year[] }) {
+  const [collapsed, toggleCollapsed] = useCollapsed('po');
   const [year, setYear] = useState<number>(new Date().getFullYear());
   const [loading, setLoading] = useState(true);
   const [hidden, setHidden] = useState(false);
@@ -8804,7 +8835,7 @@ function PoBudgetCard({ actions, missions, years }: { actions: Action[], mission
     <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Orçamento (PO)</h3>
+          <button type="button" onClick={toggleCollapsed} aria-expanded={!collapsed} className="flex items-center gap-2 text-left"><ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${collapsed ? '-rotate-90' : ''}`} /><h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Orçamento (PO)</h3></button>
           <p className="text-[11px] text-slate-400 font-bold">Despesa prevista no PO × custo planejado das ações do PA</p>
         </div>
         <div className="flex items-center gap-3">
@@ -8816,6 +8847,7 @@ function PoBudgetCard({ actions, missions, years }: { actions: Action[], mission
           </select>
         </div>
       </div>
+      {!collapsed && (<>
       {loading && <p className="text-xs text-slate-400 font-bold">Carregando orçamento do PO…</p>}
       {error && <p className="text-xs text-amber-600 font-bold">{error}</p>}
       {!loading && !error && rows.length === 0 && (
@@ -8857,6 +8889,7 @@ function PoBudgetCard({ actions, missions, years }: { actions: Action[], mission
         </div>
       )}
       <p className="text-[10px] text-slate-400 font-bold">Saldo negativo: as ações do PA planejam gastar mais do que o orçamento previsto no PO.</p>
+      </>)}
     </div>
   );
 }
@@ -8887,6 +8920,7 @@ async function fetchBenfeitorProvidencia(year: number): Promise<{ ok: true; data
 const pctOf = (done: number, goal: number) => (goal > 0 ? `${Math.round((done / goal) * 100)}%` : '—');
 
 function BenfeitorProvidenciaCard({ years }: { years: Year[] }) {
+  const [collapsed, toggleCollapsed] = useCollapsed('benfeitor');
   const [year, setYear] = useState<number>(new Date().getFullYear());
   const [untilMonth, setUntilMonth] = useState<number>(12);
   const [loading, setLoading] = useState(true);
@@ -8921,13 +8955,14 @@ function BenfeitorProvidenciaCard({ years }: { years: Year[] }) {
     <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Providência (Benfeitor da Paz)</h3>
+          <button type="button" onClick={toggleCollapsed} aria-expanded={!collapsed} className="flex items-center gap-2 text-left"><ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${collapsed ? '-rotate-90' : ''}`} /><h3 className="text-sm font-black text-slate-800 uppercase tracking-widest">Providência (Benfeitor da Paz)</h3></button>
           <p className="text-[11px] text-slate-400 font-bold">Meta × realizado de janeiro a {meses[untilMonth - 1] || 'dez'} de {year}</p>
         </div>
         <select value={year} onChange={e => setYear(Number(e.target.value))} className="text-xs font-bold px-2 py-1 rounded-lg border border-slate-200 bg-white">
           {yearOptions.map(y => <option key={y} value={y}>{y}</option>)}
         </select>
       </div>
+      {!collapsed && (<>
       {loading && <p className="text-xs text-slate-400 font-bold">Carregando dados do Benfeitor da Paz…</p>}
       {error && <p className="text-xs text-amber-600 font-bold">{error}</p>}
       {!loading && !error && rows.length === 0 && (
@@ -8969,6 +9004,7 @@ function BenfeitorProvidenciaCard({ years }: { years: Year[] }) {
         </div>
       )}
       <p className="text-[10px] text-slate-400 font-bold">CAL/OBRA recebido soma os valores de 10% e 5% dos lançamentos CB; Benfeitor realizado soma as benfeitorias em dinheiro. Só totais, sem dados de pessoas.</p>
+      </>)}
     </div>
   );
 }
@@ -9049,6 +9085,7 @@ function RoutinePanel({
   onOpenDailyTask: (id: string) => void;
   onOpenAction: (id: string) => void;
 }) {
+  const [collapsed, toggleCollapsed] = useCollapsed('rotina');
   const today = new Date().toLocaleDateString('en-CA');
   const plus7 = (() => { const d = new Date(); d.setDate(d.getDate() + 7); return d.toLocaleDateString('en-CA'); })();
   const dayOf = (t: Task) => String(t.due_date || '').slice(0, 10);
@@ -9118,16 +9155,18 @@ function RoutinePanel({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2 px-1">
+      <button type="button" onClick={toggleCollapsed} aria-expanded={!collapsed} className="flex w-full items-center gap-2 px-1 text-left">
+        <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
           {isCoordinator ? 'Rotina da equipe' : 'Minha rotina'}
         </span>
-        <div className="h-px flex-1 bg-slate-100"></div>
+        <span className="h-px flex-1 bg-slate-100"></span>
         {stats.onTimePct !== null && (
           <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{stats.onTimePct}% entregues no prazo</span>
         )}
-      </div>
+      </button>
 
+      {!collapsed && (<>
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         {cards.map(c => (
           <button
@@ -9184,11 +9223,13 @@ function RoutinePanel({
           </div>
         )}
       </div>
+      </>)}
     </div>
   );
 }
 
 function MyTasksBoard({ tasks, onOpenTask }: { tasks: Task[]; onOpenTask: (t: Task) => void }) {
+  const [collapsed, toggleCollapsed] = useCollapsed('minhas-tarefas');
   const [filter, setFilter] = useState<'all' | Task['status']>('all');
   const [q, setQ] = useState('');
   const today = new Date().toLocaleDateString('en-CA');
@@ -9206,11 +9247,13 @@ function MyTasksBoard({ tasks, onOpenTask }: { tasks: Task[]; onOpenTask: (t: Ta
   const shownCols = filter === 'all' ? cols : cols.filter(c => c.id === filter);
   return (
     <div className="space-y-4">
-      <div className="flex items-center gap-2 px-1">
+      <button type="button" onClick={toggleCollapsed} aria-expanded={!collapsed} className="flex w-full items-center gap-2 px-1 text-left">
+        <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${collapsed ? '-rotate-90' : ''}`} />
         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Minhas tarefas</span>
-        <div className="h-px flex-1 bg-slate-100"></div>
+        <span className="h-px flex-1 bg-slate-100"></span>
         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{visible.length}</span>
-      </div>
+      </button>
+      {!collapsed && (<>
       <div className="flex flex-wrap items-center gap-2">
         {[{ id: 'all', label: 'Todas' }, ...cols].map(c => (
           <button key={c.id} type="button" onClick={() => setFilter(c.id as any)}
@@ -9246,6 +9289,7 @@ function MyTasksBoard({ tasks, onOpenTask }: { tasks: Task[]; onOpenTask: (t: Ta
           );
         })}
       </div>
+      </>)}
     </div>
   );
 }
@@ -9414,6 +9458,14 @@ function DashboardView({
     ].filter(d => d.value > 0);
   }, [filteredActions]);
 
+  const [goalsCollapsed, toggleGoalsCollapsed] = useCollapsed('metas');
+  const [collapsedGoalIds, setCollapsedGoalIds] = useState<Set<string>>(() => {
+    try { return new Set<string>(JSON.parse(window.localStorage.getItem('pa.dash.collapsedGoals') || '[]')); } catch { return new Set<string>(); }
+  });
+  const saveCollapsedGoals = (n: Set<string>) => { try { window.localStorage.setItem('pa.dash.collapsedGoals', JSON.stringify([...n])); } catch { /* ignora */ } };
+  const toggleGoalCollapsed = (id: string) => setCollapsedGoalIds(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); saveCollapsedGoals(n); return n; });
+  const setAllGoalsCollapsed = (collapse: boolean) => setCollapsedGoalIds(() => { const n = new Set<string>(collapse ? goalProgressData.map(g => String(g.id)) : []); saveCollapsedGoals(n); return n; });
+
   return (
     <div className="min-w-0 space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500 pb-20">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -9476,20 +9528,30 @@ function DashboardView({
       {/* Goals Progress */}
       <div className="space-y-4">
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
+          <button type="button" onClick={toggleGoalsCollapsed} aria-expanded={!goalsCollapsed} className="flex items-center gap-2 text-left">
             <div className="p-2 bg-amber-50 rounded-lg text-amber-600">
               <Target className="w-4 h-4" />
             </div>
             <h3 className="font-display font-bold text-slate-900 text-sm">Acompanhamento de Metas</h3>
+            <ChevronDown className={`w-4 h-4 text-slate-400 transition-transform ${goalsCollapsed ? '-rotate-90' : ''}`} />
+          </button>
+          <div className="flex items-center gap-2">
+            {!goalsCollapsed && goalProgressData.length > 1 && (
+              <button type="button" onClick={() => setAllGoalsCollapsed(collapsedGoalIds.size < goalProgressData.length)} className="text-[9px] font-black uppercase tracking-widest text-slate-400 hover:text-slate-600">
+                {collapsedGoalIds.size < goalProgressData.length ? 'Recolher todas' : 'Expandir todas'}
+              </button>
+            )}
+            <span className="px-2 py-0.5 bg-brand-50 text-brand-700 text-[8px] font-black uppercase rounded-full tracking-widest">
+              {filteredGoals.length} Metas
+            </span>
           </div>
-          <span className="px-2 py-0.5 bg-brand-50 text-brand-700 text-[8px] font-black uppercase rounded-full tracking-widest">
-            {filteredGoals.length} Metas
-          </span>
         </div>
 
+        {!goalsCollapsed && (
         <div className="grid grid-cols-1 gap-3">
           {goalProgressData.map((goal, idx) => {
             const originalGoal = goals.find(g => g.id === goal.id);
+            const isCollapsed = collapsedGoalIds.has(String(goal.id));
             return (
               <motion.div 
                 key={idx}
@@ -9502,6 +9564,9 @@ function DashboardView({
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
                   <div className="flex-1 space-y-3">
                     <div className="flex flex-wrap items-center gap-2">
+                      <button type="button" onClick={(e) => { e.stopPropagation(); toggleGoalCollapsed(String(goal.id)); }} aria-expanded={!isCollapsed} aria-label={isCollapsed ? 'Expandir meta' : 'Recolher meta'} className="p-1 -ml-1 text-slate-400 hover:text-slate-600">
+                        <ChevronDown className={`w-4 h-4 transition-transform ${isCollapsed ? '-rotate-90' : ''}`} />
+                      </button>
                       <h4 className="font-display font-black text-slate-900 text-sm truncate">{goal.name}</h4>
                       <span className="flex items-center gap-1 text-[9px] font-black text-brand-600 bg-brand-50 px-2 py-0.5 rounded-lg border border-brand-100 uppercase tracking-tighter">
                          <Globe className="w-2.5 h-2.5" />
@@ -9514,6 +9579,7 @@ function DashboardView({
                       )}
                     </div>
                     
+                    {!isCollapsed && (
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                       <div className="space-y-0.5">
                         <span className="text-[8px] uppercase font-black text-slate-400 tracking-tighter text-xs">Missão</span>
@@ -9534,6 +9600,7 @@ function DashboardView({
                         <div className="px-2 py-1 bg-emerald-50 rounded-lg text-xs font-bold text-emerald-700 border border-emerald-100">{goal.target}</div>
                       </div>
                     </div>
+                    )}
                   </div>
 
                   <div className="w-full lg:w-64 space-y-2 bg-slate-50/50 p-3 rounded-xl border border-slate-100/50">
@@ -9573,6 +9640,7 @@ function DashboardView({
             </div>
           )}
         </div>
+        )}
       </div>
 
       <MyTasksBoard
@@ -9591,7 +9659,7 @@ function DashboardView({
         onOpenTimeline={(f) => onOpenTimeline(f, { regionalId: selectedRegionalId, missionId: selectedMissionId })}
       />
 
-      {isCoordinator && <WopIndicatorsCard />}
+      {isCoordinator && <WopIndicatorsCard regionalId={selectedRegionalId} missionId={selectedMissionId} missions={missions} />}
 
       {isCoordinator && <PoBudgetCard actions={actions} missions={missions} years={years} />}
 
