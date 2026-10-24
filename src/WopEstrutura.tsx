@@ -51,16 +51,19 @@ export const consultarStatusWop = (ids: string[]) =>
 export function useWopEstrutura(enabled: boolean) {
   const [nos, setNos] = useState<WopNo[]>([]);
   const [funcoes, setFuncoes] = useState<WopFuncao[]>([]);
+  const [pais, setPais] = useState<Array<{ child_id: string; parent_id: string }>>([]);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const [n, f] = await Promise.all([
+    const [n, f, pp] = await Promise.all([
       supabase.from('wop_nos').select('id, nome, tipo, area, wop_mission_id, wop_regional_id, pa_mission_id, pa_regional_id, ordem').eq('ativo', true).order('ordem'),
-      supabase.from('wop_funcoes').select('slug, nome, nivel_sugerido, area, ordem').eq('ativo', true).order('ordem')
+      supabase.from('wop_funcoes').select('slug, nome, nivel_sugerido, area, ordem').eq('ativo', true).order('ordem'),
+      supabase.from('wop_nos_pais').select('child_id, parent_id').eq('ativo', true)
     ]);
+    if (!pp.error) setPais((pp.data || []) as Array<{ child_id: string; parent_id: string }>);
     if (!n.error) setNos((n.data || []) as WopNo[]);
     if (!f.error) setFuncoes((f.data || []) as WopFuncao[]);
     setLoading(false);
@@ -80,7 +83,7 @@ export function useWopEstrutura(enabled: boolean) {
     setSyncing(false);
   }, [load]);
 
-  return { nos, funcoes, loading, syncing, msg, sync, reload: load };
+  return { nos, funcoes, pais, loading, syncing, msg, sync, reload: load };
 }
 
 // Seleção de cargo e nó para gerar o código. O nível do PA vem do cargo; missão e regional vêm do nó.
@@ -153,4 +156,40 @@ const BADGE: Record<WopStatus, { t: string; c: string }> = {
 export function WopStatusBadge({ status, msg }: { status?: string | null; msg?: string | null }) {
   const b = BADGE[(status as WopStatus) || 'nao_enviado'] || BADGE.nao_enviado;
   return <span title={msg || ''} className={`inline-block text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md border ${b.c}`}>{b.t}</span>;
+}
+
+// Setores que o Coordenador pode usar: o dele e todos os que estão abaixo na árvore do Wop (na missão dele).
+// A ligação setor do PA -> nó do Wop é pelo nome (sectors.wop_no_nome). Sem espelho ou sem ligação,
+// vale só o próprio setor (comportamento anterior).
+export function subordinateSectorIds(
+  me: { sector_id?: string | null; mission_id?: string | null } | null,
+  sectors: Array<{ id: string; wop_no_nome?: string | null; wop_superior_nome?: string | null }>,
+  nos: WopNo[], pais: Array<{ child_id: string; parent_id: string }>
+): Set<string> {
+  const own = me?.sector_id ? String(me.sector_id) : null;
+  const result = new Set<string>(own ? [own] : []);
+  const mySector = sectors.find(x => String(x.id) === own);
+  if (!own || !mySector?.wop_no_nome || !nos.length) return result;
+  const inMission = nos.filter(n => !me?.mission_id || String(n.pa_mission_id) === String(me.mission_id));
+  const ids = new Set(inMission.map(n => n.id));
+  const kids = new Map<string, string[]>();
+  for (const e of pais) {
+    if (!ids.has(e.child_id) || !ids.has(e.parent_id)) continue;
+    kids.set(e.parent_id, [...(kids.get(e.parent_id) || []), e.child_id]);
+  }
+  const names = new Set<string>();
+  const queue = inMission.filter(n => n.nome === mySector.wop_no_nome).map(n => n.id);
+  const seen = new Set<string>(queue);
+  while (queue.length) {
+    const id = queue.shift() as string;
+    const node = inMission.find(n => n.id === id);
+    if (node) names.add(node.nome);
+    for (const c of kids.get(id) || []) if (!seen.has(c)) { seen.add(c); queue.push(c); }
+  }
+  for (const sec of sectors) {
+    if (sec.wop_no_nome && names.has(sec.wop_no_nome)) result.add(String(sec.id));
+    // setor sem nó próprio, mas subordinado a um nó (ex.: Eventos sob o Núcleo Apostólico)
+    else if (!sec.wop_no_nome && sec.wop_superior_nome && names.has(sec.wop_superior_nome)) result.add(String(sec.id));
+  }
+  return result;
 }

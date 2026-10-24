@@ -59,7 +59,8 @@ import {
   Tooltip as RechartsTooltip 
 } from 'recharts';
 import { supabase } from './lib/supabase';
-import { useWopEstrutura, WopCodeFields, WopStatusBadge, solicitarConviteWop, consultarStatusWop } from './WopEstrutura';
+import { FlowFilterBar, EMPTY_FLOW_FILTER, filterFlowActions, filterFlowTasks, type FlowFilter } from './FlowFilters';
+import { useWopEstrutura, WopCodeFields, WopStatusBadge, solicitarConviteWop, consultarStatusWop, subordinateSectorIds } from './WopEstrutura';
 import { BrandMark, BrandLogo, PA_LOGO_ROUND } from './brand';
 import { readSsoFromUrl } from './lib/ssoUrl';
 import { showLocalNotification } from './lib/pwa';
@@ -116,7 +117,7 @@ interface Goal {
 }
 interface Mission { id: string; name: string; location?: string; lat?: number; lng?: number; regional_id?: string; }
 interface Regional { id: string; name: string; }
-interface Sector { id: string; name: string; }
+interface Sector { id: string; name: string; wop_no_nome?: string | null; wop_superior_nome?: string | null; }
 interface Year { id: string; year: number; }
 interface TaskTemplate { id: string; title: string; description: string; }
 interface ChecklistItem {
@@ -375,6 +376,7 @@ export default function App() {
   const [globalMissionId, setGlobalMissionId] = useState<string | null>(null);
   const [timelineStatusFilter, setTimelineStatusFilter] = useState<TimelineStatusFilter>('all');
   const [timelineMemberId, setTimelineMemberId] = useState<string | null>(null);
+  const [flowFilter, setFlowFilter] = useState<FlowFilter>(EMPTY_FLOW_FILTER);
   const [focusActionTaskId, setFocusActionTaskId] = useState<string | null>(null);
   const [globalSectorId, setGlobalSectorId] = useState<string | null>(null);
   const [actionSearch, setActionSearch] = useState('');
@@ -418,6 +420,7 @@ export default function App() {
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [profilePreview, setProfilePreview] = useState<string | null>(null);
   const [modalMissionId, setModalMissionId] = useState<string | null>(null);
+  const wopArvore = useWopEstrutura(currentView === 'new-action' || currentView === 'edit-action');
   const [modalGoalId, setModalGoalId] = useState<string | null>(null);
   const [editingMission, setEditingMission] = useState<Mission | null>(null);
   const [editingRegional, setEditingRegional] = useState<Regional | null>(null);
@@ -3818,9 +3821,11 @@ export default function App() {
             )}
 
             {currentView === 'kanban' && (
+              <>
+              <FlowFilterBar filter={flowFilter} onChange={setFlowFilter} members={users.map(u => ({ id: u.id, name: u.name }))} meId={currentUser?.id} />
               <KanbanView 
-                actions={filteredActions} 
-                tasks={dashboardTasks}
+                actions={filterFlowActions(filteredActions, dashboardTasks, flowFilter)} 
+                tasks={filterFlowTasks(dashboardTasks, flowFilter)}
                 currentUser={currentUser} 
                 isAdmin={isAdmin} 
                 onActionClick={(id) => { setSelectedActionId(id); setCurrentView('action-details'); }}
@@ -3844,6 +3849,7 @@ export default function App() {
                 viewType={kanbanViewType}
                 setViewType={setKanbanViewType}
               />
+              </>
             )}
 
             {currentView === 'timeline' && (
@@ -3854,9 +3860,10 @@ export default function App() {
                   <button type="button" onClick={() => setTimelineMemberId(null)} className="shrink-0 px-3 py-1.5 bg-white text-brand-600 rounded-lg text-[10px] font-black uppercase tracking-widest border border-brand-100">Limpar filtro</button>
                 </div>
               )}
+              <FlowFilterBar filter={flowFilter} onChange={setFlowFilter} members={users.map(u => ({ id: u.id, name: u.name }))} meId={currentUser?.id} />
               <TimelineView 
-                actions={timelineMemberId ? actions.filter(a => a.responsible_id === timelineMemberId || tasks.some(t => t.action_id === a.id && t.responsible_id === timelineMemberId)) : actions}
-                tasks={timelineMemberId ? tasks.filter(t => t.responsible_id === timelineMemberId) : tasks}
+                actions={filterFlowActions(timelineMemberId ? actions.filter(a => a.responsible_id === timelineMemberId || tasks.some(t => t.action_id === a.id && t.responsible_id === timelineMemberId)) : actions, tasks, flowFilter)}
+                tasks={filterFlowTasks(timelineMemberId ? tasks.filter(t => t.responsible_id === timelineMemberId) : tasks, flowFilter)}
                 viewType={timelineViewType}
                 setViewType={setTimelineViewType}
                 onActionClick={(id) => { 
@@ -4435,7 +4442,7 @@ export default function App() {
                         <label className="text-xs font-black uppercase tracking-widest text-slate-400 ml-1">Setor</label>
                         <SearchableSelect 
                           options={sectors
-                            .filter(s => !isSectorCoordinator || s.id === currentUser?.sector_id)
+                            .filter(s => !isSectorCoordinator || subordinateSectorIds(currentUser as any, sectors as any, wopArvore.nos, wopArvore.pais).has(String(s.id)))
                             .map(s => ({ id: String(s.id), name: s.name }))
                           } 
                           value={modalSectorId ? String(modalSectorId) : null} 
@@ -4831,7 +4838,7 @@ export default function App() {
                     <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider ml-1">Setor</label>
                     <SearchableSelect 
                       options={sectors
-                        .filter(s => !isSectorCoordinator || s.id === currentUser?.sector_id)
+                        .filter(s => !isSectorCoordinator || subordinateSectorIds(currentUser as any, sectors as any, wopArvore.nos, wopArvore.pais).has(String(s.id)))
                         .map(s => ({ id: s.id, name: s.name }))
                       } 
                       value={modalSectorId} 
