@@ -60,6 +60,8 @@ import {
 } from 'recharts';
 import { supabase } from './lib/supabase';
 import { FlowFilterBar, EMPTY_FLOW_FILTER, filterFlowActions, filterFlowTasks, type FlowFilter } from './FlowFilters';
+import { SetorModal, SetoresMapa } from './SetoresMapa';
+import { StatusMissaoCard } from './StatusMissao';
 import { useWopEstrutura, WopCodeFields, WopStatusBadge, solicitarConviteWop, consultarStatusWop, subordinateSectorIds, EMPTY_CODE_SELECTION, type CodeSelection } from './WopEstrutura';
 import { TaskScopeBar, EMPTY_TASK_SCOPE, ME as TASK_SCOPE_ME, filterTasksByScope, taskScopeActive, areaOfSector, type TaskScopeFilter, type TaskScopeCtx } from './TaskScope';
 import { BrandMark, BrandLogo, PA_LOGO_ROUND } from './brand';
@@ -118,7 +120,7 @@ interface Goal {
 }
 interface Mission { id: string; name: string; location?: string; lat?: number; lng?: number; regional_id?: string; }
 interface Regional { id: string; name: string; }
-interface Sector { id: string; name: string; wop_no_nome?: string | null; wop_superior_nome?: string | null; }
+interface Sector { id: string; name: string; area?: string | null; wop_no_nome?: string | null; wop_superior_nome?: string | null; }
 interface Year { id: string; year: number; }
 interface TaskTemplate { id: string; title: string; description: string; }
 interface ChecklistItem {
@@ -5879,37 +5881,17 @@ export default function App() {
       )}
 
       {(isAddingSector || editingSector) && (
-        <Modal
-          open
+        <SetorModal
+          editing={editingSector}
+          sectors={sectors}
+          missions={missions}
           onClose={() => { setIsAddingSector(false); setEditingSector(null); }}
-          title={editingSector ? 'Editar Setor' : 'Novo Setor'}
-          footer={<ModalActions onCancel={() => { setIsAddingSector(false); setEditingSector(null); }} formId="pa-sector" confirmLabel={editingSector ? 'Salvar' : 'Criar'} />}
-        >
-          <form id="pa-sector" onSubmit={async (e) => {
-                e.preventDefault();
-                const formData = new FormData(e.currentTarget);
-                const name = formData.get('name') as string;
-                try {
-                  if (editingSector) {
-                    const { error } = await supabase.from('sectors').update({ name }).eq('id', editingSector.id);
-                    if (error) throw error;
-                  } else {
-                    const { error } = await supabase.from('sectors').insert({ name });
-                    if (error) throw error;
-                  }
-                  setIsAddingSector(false);
-                  setEditingSector(null);
-                } catch (error) {
-                  handleDatabaseError(error, OperationType.WRITE, 'sectors');
-                  setAlertModal({ title: 'Erro de Permissão', message: 'Você não tem permissão para gerenciar setores ou ocorreu um erro de conexão.' });
-                }
-              }} className="space-y-5">
-              <div className="space-y-1">
-                <label className="text-[10px] font-bold text-blue-400 uppercase ml-1">Nome do Setor</label>
-                <input name="name" defaultValue={editingSector?.name} required className="w-full px-4 py-2 rounded-xl border border-blue-100" placeholder="Ex: Financeiro" />
-              </div>
-          </form>
-        </Modal>
+          onSaved={async () => {
+            const { data } = await supabase.from('sectors').select('*');
+            if (data) setSectors(data);
+          }}
+          onError={(message) => setAlertModal({ title: 'Erro ao salvar setor', message })}
+        />
       )}
 
       {(isAddingYear || editingYear) && (
@@ -6674,7 +6656,10 @@ function AdminView({
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
               {sectors.map(sec => (
                 <div key={sec.id} className="bg-white p-5 rounded-2xl border border-slate-100 flex items-center justify-between group">
-                  <span className="font-bold text-slate-700 text-sm truncate pr-2">{sec.name}</span>
+                  <div className="min-w-0 pr-2">
+                    <span className="block font-bold text-slate-700 text-sm truncate">{sec.name}</span>
+                    {sec.area && <span className="block text-[10px] font-bold text-slate-400 uppercase">{({ missionario: 'Missionária', apostolico: 'Apostólica', financeiro: 'Financeira', formativo: 'Formativa' } as Record<string, string>)[sec.area] || sec.area}</span>}
+                  </div>
                   <div className="flex gap-1 shrink-0">
                     {(isAdmin || isPrimaryAdmin) && (
                       <>
@@ -6686,6 +6671,7 @@ function AdminView({
                 </div>
               ))}
             </div>
+            <SetoresMapa sectors={sectors} users={users as any} missions={missions} />
           </div>
         )}
 
@@ -9824,6 +9810,9 @@ function DashboardView({
       />
 
       {isCoordinator && <WopIndicatorsCard regionalId={selectedRegionalId} missionId={selectedMissionId} missions={missions} />}
+      {(isAdmin || currentUser?.role === 'regional_coordinator' || currentUser?.role === 'mission_coordinator') && (
+        <StatusMissaoCard missions={missions} regionalId={selectedRegionalId} missionId={selectedMissionId} />
+      )}
 
       {isCoordinator && <PoBudgetCard actions={actions} missions={missions} years={years} />}
 
