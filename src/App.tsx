@@ -1743,9 +1743,9 @@ export default function App() {
         title: 'Código Ativado!', 
         message: `Seu acesso foi atualizado para: ${
           rpcData.role === 'admin' ? 'Administrador' : 
-          rpcData.role === 'regional_coordinator' ? 'Coordenador Regional' :
-          rpcData.role === 'mission_coordinator' ? 'Coordenador de Missão' :
-          rpcData.role === 'sector_coordinator' ? 'Coordenador de Setor' : 'Usuário'
+          rpcData.role === 'regional_coordinator' ? 'Responsável Regional' :
+          rpcData.role === 'mission_coordinator' ? 'Responsável Local' :
+          rpcData.role === 'sector_coordinator' ? 'Coordenador' : 'Membro'
         }.` 
       });
       
@@ -2049,14 +2049,14 @@ export default function App() {
 
   const deleteTask = (id: string) => {
     setConfirmModal({
-      title: 'Excluir Tarefa',
-      message: 'Tem certeza que deseja excluir esta tarefa?',
+      title: 'Excluir Atividade',
+      message: 'Tem certeza que deseja excluir esta atividade?',
       onConfirm: async () => {
         try {
           const { error } = await supabase.from('tasks').delete().eq('id', id);
           if (error) throw error;
         } catch (error) {
-          setAlertModal({ title: 'Erro', message: 'Falha ao excluir tarefa' });
+          setAlertModal({ title: 'Erro', message: 'Falha ao excluir atividade' });
           handleDatabaseError(error, OperationType.DELETE, `tasks/${id}`);
         }
       }
@@ -2492,7 +2492,7 @@ export default function App() {
     };
 
     if (data.start_date && data.end_date && data.end_date < data.start_date) {
-      setAlertModal({ title: 'Datas inválidas', message: 'A data final da tarefa não pode ser anterior à data inicial.' });
+      setAlertModal({ title: 'Datas inválidas', message: 'A data final da atividade não pode ser anterior à data inicial.' });
       return;
     }
 
@@ -2503,7 +2503,7 @@ export default function App() {
       if (data.responsible_id) {
         const { error: notifError } = await supabase.from('notifications').insert({
           user_id: data.responsible_id,
-          message: `Você foi designado como responsável pela nova tarefa: "${data.title}".`,
+          message: `Você foi designado como responsável pela nova atividade: "${data.title}".`,
           related_action_id: actionId,
           read: false,
           created_at: new Date().toISOString()
@@ -2515,7 +2515,7 @@ export default function App() {
       setModalChecklist([]);
     } catch (error) {
       handleDatabaseError(error, OperationType.CREATE, 'tasks');
-      setAlertModal({ title: 'Erro', message: error instanceof Error ? error.message : 'Erro ao criar tarefa' });
+      setAlertModal({ title: 'Erro', message: error instanceof Error ? error.message : 'Erro ao criar atividade' });
     }
   };
 
@@ -2536,7 +2536,7 @@ export default function App() {
     };
 
     if (data.start_date && data.end_date && data.end_date < data.start_date) {
-      setAlertModal({ title: 'Datas inválidas', message: 'A data final da tarefa não pode ser anterior à data inicial.' });
+      setAlertModal({ title: 'Datas inválidas', message: 'A data final da atividade não pode ser anterior à data inicial.' });
       return;
     }
 
@@ -2547,7 +2547,7 @@ export default function App() {
       if (data.responsible_id && data.responsible_id !== editingTask.responsible_id) {
         await supabase.from('notifications').insert({
           user_id: data.responsible_id,
-          message: `Você foi designado como responsável pela tarefa: "${data.title}".`,
+          message: `Você foi designado como responsável pela atividade: "${data.title}".`,
           related_task_id: editingTask.id,
           read: false,
           created_at: new Date().toISOString()
@@ -2558,7 +2558,7 @@ export default function App() {
       setModalChecklist([]);
     } catch (error) {
       handleDatabaseError(error, OperationType.UPDATE, `tasks/${editingTask.id}`);
-      setAlertModal({ title: 'Erro', message: error instanceof Error ? error.message : 'Erro ao editar tarefa' });
+      setAlertModal({ title: 'Erro', message: error instanceof Error ? error.message : 'Erro ao editar atividade' });
     }
   };
 
@@ -4502,7 +4502,7 @@ export default function App() {
                     )}
 
                     <div className="space-y-2.5">
-                      <label className="text-xs font-black uppercase tracking-widest text-slate-400 ml-1">Modelos de Tarefas</label>
+                      <label className="text-xs font-black uppercase tracking-widest text-slate-400 ml-1">Modelos de Atividades</label>
                       <div className="flex flex-wrap gap-2">
                         {templates.map(t => (
                           <button
@@ -4914,13 +4914,13 @@ export default function App() {
         <Modal
           open
           onClose={() => setIsAddingTask(null)}
-          title="Nova Tarefa"
+          title="Nova Atividade"
           size="lg"
-          footer={<ModalActions onCancel={() => setIsAddingTask(null)} formId="pa-add-task" confirmLabel="Criar Tarefa" loading={loading} />}
+          footer={<ModalActions onCancel={() => setIsAddingTask(null)} formId="pa-add-task" confirmLabel="Criar Atividade" loading={loading} />}
         >
           <form id="pa-add-task" onSubmit={(e) => handleAddCustomTask(e, isAddingTask)} className="space-y-5">
               <div className="space-y-1.5">
-                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Título da Tarefa</label>
+                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Título da Atividade</label>
                 <input name="title" required className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 outline-none transition-all text-base font-bold text-slate-700 placeholder:text-slate-300" placeholder="O que precisa ser feito?" />
               </div>
 
@@ -5070,19 +5070,19 @@ export default function App() {
         <Modal
           open
           onClose={() => setEditingTask(null)}
-          title="Editar Tarefa"
+          title="Editar Atividade"
           size="lg"
           footer={<ModalActions onCancel={() => setEditingTask(null)} formId="pa-edit-task" confirmLabel="Salvar Alterações" loading={loading} />}
         >
           <form id="pa-edit-task" onSubmit={handleEditTask} className="space-y-5">
               <div className="space-y-1.5">
-                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Título da Tarefa</label>
+                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Título da Atividade</label>
                 <input name="title" defaultValue={editingTask.title} required className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 outline-none transition-all text-base font-bold text-slate-700" placeholder="Título" />
               </div>
 
               <div className="space-y-1.5">
                 <label className="text-[10px] font-black uppercase tracking-widest text-slate-400 ml-1">Descrição</label>
-                <textarea name="description" defaultValue={editingTask.description} className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 outline-none transition-all text-sm font-medium text-slate-600 min-h-[100px]" placeholder="Mais detalhes sobre a tarefa..." />
+                <textarea name="description" defaultValue={editingTask.description} className="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:ring-4 focus:ring-brand-500/10 focus:border-brand-500 outline-none transition-all text-sm font-medium text-slate-600 min-h-[100px]" placeholder="Mais detalhes sobre a atividade..." />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -5131,7 +5131,7 @@ export default function App() {
               {/* Checklist Section in Task Edit */}
               <div className="space-y-3 bg-slate-50 p-4 rounded-2xl border border-slate-100">
                 <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-brand-600 ml-1">Checklist da Tarefa</label>
+                  <label className="text-[10px] font-black uppercase tracking-widest text-brand-600 ml-1">Checklist da Atividade</label>
                   <span className="text-[10px] font-bold text-slate-400">{modalChecklist.length} itens</span>
                 </div>
                 
@@ -5419,10 +5419,10 @@ export default function App() {
                       value={modalUserRole}
                       onChange={(e) => setModalUserRole(e.target.value as User['role'])}
                     >
-                      <option value="user">Usuário Comum</option>
-                      {canAssignRole('sector_coordinator') && <option value="sector_coordinator">Coordenador de Setor</option>}
-                      {canAssignRole('mission_coordinator') && <option value="mission_coordinator">Coordenador de Missão</option>}
-                      {canAssignRole('regional_coordinator') && <option value="regional_coordinator">Coordenador de Regional</option>}
+                      <option value="user">Membro</option>
+                      {canAssignRole('sector_coordinator') && <option value="sector_coordinator">Coordenador</option>}
+                      {canAssignRole('mission_coordinator') && <option value="mission_coordinator">Responsável Local</option>}
+                      {canAssignRole('regional_coordinator') && <option value="regional_coordinator">Responsável Regional</option>}
                       {canAssignRole('admin') && <option value="admin">Administrador</option>}
                     </select>
                   </div>
@@ -5627,10 +5627,10 @@ export default function App() {
                       value={modalUserRole}
                       onChange={(e) => setModalUserRole(e.target.value as User['role'])}
                     >
-                      <option value="user">Usuário Comum</option>
-                      {canAssignRole('sector_coordinator') && <option value="sector_coordinator">Coordenador de Setor</option>}
-                      {canAssignRole('mission_coordinator') && <option value="mission_coordinator">Coordenador de Missão</option>}
-                      {canAssignRole('regional_coordinator') && <option value="regional_coordinator">Coordenador de Regional</option>}
+                      <option value="user">Membro</option>
+                      {canAssignRole('sector_coordinator') && <option value="sector_coordinator">Coordenador</option>}
+                      {canAssignRole('mission_coordinator') && <option value="mission_coordinator">Responsável Local</option>}
+                      {canAssignRole('regional_coordinator') && <option value="regional_coordinator">Responsável Regional</option>}
                       {canAssignRole('admin') && <option value="admin">Administrador</option>}
                     </select>
                   </div>
@@ -6479,7 +6479,7 @@ function AdminView({
                     </div>
                     <div className="min-w-0">
                       <p className="font-bold text-slate-900 truncate">{user.name}</p>
-                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest truncate">{user.role}</p>
+                      <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest truncate">{({admin:'Administrador',regional_coordinator:'Responsável Regional',mission_coordinator:'Responsável Local',sector_coordinator:'Coordenador',user:'Membro'} as Record<string,string>)[user.role] || user.role}</p>
                     </div>
                   </div>
                     <div className="flex gap-1">
@@ -6626,10 +6626,10 @@ function AdminView({
                     <div className="space-y-1">
                       <label className="text-[10px] font-black uppercase text-slate-400">Nível</label>
                       <select name="role" className="w-full px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 outline-none" value={codeRole} onChange={e => setCodeRole(e.target.value as any)}>
-                        <option value="user">Usuário</option>
-                        <option value="sector_coordinator">Coord. Setor</option>
-                        <option value="mission_coordinator">Coord. Missão</option>
-                        <option value="regional_coordinator">Coord. Regional</option>
+                        <option value="user">Membro</option>
+                        <option value="sector_coordinator">Coordenador</option>
+                        <option value="mission_coordinator">Responsável Local</option>
+                        <option value="regional_coordinator">Responsável Regional</option>
                         <option value="admin">Administrador</option>
                       </select>
                     </div>
@@ -6761,9 +6761,9 @@ function ProfileView({
             <h3 className="text-xl font-display font-black text-slate-900">{currentUser?.name}</h3>
             <p className="text-slate-400 text-[10px] font-black uppercase tracking-widest mt-1 inline-block px-3 py-1 bg-slate-50 rounded-full border border-slate-100">
               {currentUser?.role === 'admin' ? 'Administrador' : 
-               currentUser?.role === 'regional_coordinator' ? 'Coord. Regional' :
-               currentUser?.role === 'mission_coordinator' ? 'Coord. Missão' :
-               currentUser?.role === 'sector_coordinator' ? 'Coord. Setor' : 'Usuário'}
+               currentUser?.role === 'regional_coordinator' ? 'Responsável Regional' :
+               currentUser?.role === 'mission_coordinator' ? 'Responsável Local' :
+               currentUser?.role === 'sector_coordinator' ? 'Coordenador' : 'Membro'}
             </p>
             
             <div className="mt-8 space-y-4 max-w-xs mx-auto">
@@ -7179,7 +7179,7 @@ function PlanningView({
                 >
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex items-center gap-3">
-                      <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest">Tarefas da Ação</h4>
+                      <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest">Atividades da Ação</h4>
                       <div className="flex items-center bg-white p-0.5 rounded-lg border border-slate-200">
                         <button 
                           onClick={(e) => { e.stopPropagation(); setTaskSortBy('creation'); }}
@@ -7206,7 +7206,7 @@ function PlanningView({
                         onClick={(e) => { e.stopPropagation(); onAddTask(action.id); }} 
                         className="text-brand-600 text-xs font-black uppercase tracking-wider flex items-center gap-2 hover:text-brand-700 transition-colors"
                       >
-                        <Plus className="w-4 h-4" /> Adicionar Tarefa
+                        <Plus className="w-4 h-4" /> Adicionar Atividade
                       </button>
                     )}
                   </div>
@@ -7286,7 +7286,7 @@ function PlanningView({
                   
                   {(action.tasks || []).length === 0 && (
                     <div className="py-10 text-center bg-white/50 rounded-2xl border border-dashed border-slate-200">
-                      <p className="text-slate-400 text-xs font-medium">Nenhuma tarefa vinculada a esta ação.</p>
+                      <p className="text-slate-400 text-xs font-medium">Nenhuma atividade vinculada a esta ação.</p>
                     </div>
                   )}
                 </motion.div>
@@ -7469,7 +7469,7 @@ function KanbanView({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div>
           <h2 className="text-3xl font-display font-black text-slate-900 tracking-tight">Fluxo de Trabalho</h2>
-          <p className="text-slate-500 text-sm font-medium mt-1">Gerencie o progresso das {viewType === 'actions' ? 'ações' : 'tarefas'} estratégicas em tempo real.</p>
+          <p className="text-slate-500 text-sm font-medium mt-1">Gerencie o progresso das {viewType === 'actions' ? 'ações' : 'atividades'} estratégicas em tempo real.</p>
         </div>
 
         <div className="flex bg-slate-100 p-1.5 rounded-2xl border border-slate-200 self-start md:self-center">
@@ -7483,7 +7483,7 @@ function KanbanView({
             onClick={() => setViewType('tasks')}
             className={`px-6 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all ${viewType === 'tasks' ? 'bg-white text-brand-600 shadow-xl shadow-brand-100/50' : 'text-slate-500 hover:text-slate-900'}`}
           >
-            Tarefas
+            Atividades
           </button>
         </div>
       </div>
@@ -7566,7 +7566,7 @@ function KanbanView({
               onClick={() => setViewType('tasks')}
               className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${viewType === 'tasks' ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
             >
-              Tarefas
+              Atividades
             </button>
           </div>
 
@@ -7733,7 +7733,7 @@ function KanbanView({
                                     </div>
                                   </div>
                                   <span className={`flex-shrink-0 text-[8px] font-black uppercase px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 border border-slate-200`}>
-                                    Tarefa
+                                    Atividade
                                   </span>
                                 </div>
                                 <div className="flex flex-col gap-2 p-2.5 bg-slate-50 rounded-2xl mb-3 text-[9px] font-bold text-slate-500 border border-slate-100 italic">
@@ -7966,7 +7966,7 @@ function TimelineView({
             className={`flex items-center gap-2 px-6 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${viewType === 'tasks' ? 'bg-white text-brand-600 shadow-lg' : 'text-slate-500 hover:text-slate-700'}`}
           >
             <CheckSquare className="w-4 h-4" />
-            Tarefas
+            Atividades
           </button>
         </div>
       </div>
@@ -8098,7 +8098,7 @@ function TimelineView({
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-3 mb-2">
                     <span className="text-[10px] font-black uppercase tracking-widest text-brand-500 bg-brand-50 px-2 py-0.5 rounded-lg border border-brand-100">
-                      {item.type === 'action' ? 'Ação Estratégica' : 'Tarefa Operacional'}
+                      {item.type === 'action' ? 'Ação Estratégica' : 'Atividade Operacional'}
                     </span>
                     <span className="text-[10px] font-black text-brand-700 bg-brand-50 px-2 py-0.5 rounded-lg border border-brand-100 flex items-center gap-1">
                       <Globe className="w-3 h-3" />
@@ -8108,7 +8108,7 @@ function TimelineView({
                     </span>
                     {item.type === 'action' && (item as Action).tasks && (
                       <span className="text-[10px] font-black text-slate-400 bg-slate-50 px-2 py-0.5 rounded-lg border border-slate-100">
-                        {((item as Action).tasks || []).length} tarefas vinculadas
+                        {((item as Action).tasks || []).length} atividades vinculadas
                       </span>
                     )}
                   </div>
@@ -8213,7 +8213,7 @@ function TimelineView({
                   })}
                   {((item as Action).tasks || []).length === 0 && (
                     <div className="py-6 text-center bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
-                      <p className="text-slate-400 text-xs font-medium">Nenhuma tarefa vinculada.</p>
+                      <p className="text-slate-400 text-xs font-medium">Nenhuma atividade vinculada.</p>
                     </div>
                   )}
                 </motion.div>
@@ -8227,7 +8227,7 @@ function TimelineView({
             <div className="w-20 h-20 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-6">
               <Calendar className="w-10 h-10 text-slate-200" />
             </div>
-            <h3 className="text-2xl font-display font-black text-slate-900 mb-2">Sem {viewType === 'actions' ? 'ações' : 'tarefas'} no cronograma</h3>
+            <h3 className="text-2xl font-display font-black text-slate-900 mb-2">Sem {viewType === 'actions' ? 'ações' : 'atividades'} no cronograma</h3>
             <p className="text-slate-400 font-medium max-w-xs mx-auto">Não há itens cadastrados ou que correspondam aos filtros atuais.</p>
           </div>
         )}
@@ -9300,7 +9300,7 @@ function DashboardView({
               onClick={() => setViewType('tasks')}
               className={`px-4 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest transition-all ${viewType === 'tasks' ? 'bg-white text-brand-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}
             >
-              Tarefas
+              Atividades
             </button>
           </div>
 
@@ -9499,7 +9499,7 @@ function DashboardView({
             <div className="p-1 bg-brand-50 rounded-lg text-brand-500">
               <ListChecks className="w-3 h-3" />
             </div>
-            <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Tarefas</span>
+            <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest">Atividades</span>
           </div>
           <p className="text-xl font-display font-black text-slate-900">{filteredTasks.length}</p>
         </div>
@@ -9574,7 +9574,7 @@ function DashboardView({
           taskStats && (
             <div className="space-y-4">
               <div className="flex items-center gap-2 px-1">
-                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Status das Tarefas</span>
+                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Status das Atividades</span>
                 <div className="h-px flex-1 bg-slate-100"></div>
               </div>
 
@@ -9700,7 +9700,7 @@ function ActionDetailsView({
           </button>
           <div>
             <h2 className="text-2xl font-display font-bold text-slate-900 tracking-tight break-words line-clamp-2">{action.title}</h2>
-            <p className="text-slate-500 text-sm font-medium">Gerenciamento de tarefas e progresso da ação.</p>
+            <p className="text-slate-500 text-sm font-medium">Gerenciamento de atividades e progresso da ação.</p>
           </div>
         </div>
         <div className="flex items-center gap-2">
@@ -9797,7 +9797,7 @@ function ActionDetailsView({
         <div className="lg:col-span-2 space-y-6">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
-              <h3 className="font-display font-bold text-slate-900 text-lg">Tarefas <span className="text-slate-400 font-medium ml-1">({(action.tasks || []).length})</span></h3>
+              <h3 className="font-display font-bold text-slate-900 text-lg">Atividades <span className="text-slate-400 font-medium ml-1">({(action.tasks || []).length})</span></h3>
               <div className="flex items-center bg-slate-100/50 p-1 rounded-lg border border-slate-200/50">
                 <button 
                   onClick={() => setSortBy('creation')}
@@ -9824,7 +9824,7 @@ function ActionDetailsView({
             </div>
             {canManageAction(action) && (
               <button onClick={onAddTask} className="btn-primary !py-1.5 !px-3 !text-xs !rounded-lg">
-                <Plus className="w-4 h-4" /> Nova Tarefa
+                <Plus className="w-4 h-4" /> Nova Atividade
               </button>
             )}
           </div>
@@ -9982,8 +9982,8 @@ function ActionDetailsView({
                 <div className="flex flex-col gap-2">
                   {canManageTask(task, action) && (
                     <>
-                      <button onClick={() => onEditTask(task)} className="p-2.5 text-slate-600 bg-white hover:bg-slate-50 rounded-xl transition-all shadow-sm border border-slate-200 active:scale-95" title="Editar Tarefa"><Pencil className="w-4 h-4" /></button>
-                      <button onClick={() => onDeleteTask(task.id)} className="p-2.5 text-rose-600 bg-white hover:bg-rose-50 rounded-xl transition-all shadow-sm border border-slate-200 active:scale-95" title="Excluir Tarefa"><Trash2 className="w-4 h-4" /></button>
+                      <button onClick={() => onEditTask(task)} className="p-2.5 text-slate-600 bg-white hover:bg-slate-50 rounded-xl transition-all shadow-sm border border-slate-200 active:scale-95" title="Editar Atividade"><Pencil className="w-4 h-4" /></button>
+                      <button onClick={() => onDeleteTask(task.id)} className="p-2.5 text-rose-600 bg-white hover:bg-rose-50 rounded-xl transition-all shadow-sm border border-slate-200 active:scale-95" title="Excluir Atividade"><Trash2 className="w-4 h-4" /></button>
                     </>
                   )}
                 </div>
@@ -9992,7 +9992,7 @@ function ActionDetailsView({
             {(action.tasks || []).length === 0 && (
               <div className="py-16 text-center text-slate-300 border-2 border-dashed border-slate-100 rounded-3xl bg-slate-50/30">
                 <Inbox className="w-10 h-10 mx-auto mb-3 opacity-20" />
-                <p className="text-sm font-bold">Nenhuma tarefa vinculada a esta ação.</p>
+                <p className="text-sm font-bold">Nenhuma atividade vinculada a esta ação.</p>
               </div>
             )}
           </div>
