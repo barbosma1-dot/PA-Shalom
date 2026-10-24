@@ -8,6 +8,7 @@ import { wopResource } from "./functions/api/integrations/_wop";
 import { wopEstruturaSync, wopConviteSolicitar, wopConviteStatus } from "./functions/api/integrations/_wopEstrutura";
 import { poBudget } from "./functions/api/integrations/_po";
 import { poSync } from "./functions/api/integrations/_posync";
+import { wopPessoasSync } from "./functions/api/integrations/_wopPessoas";
 import { benfeitorProvidencia } from "./functions/api/integrations/_benfeitor";
 
 dotenv.config();
@@ -183,6 +184,16 @@ async function startServer() {
       { userId: res.locals.user.id, admin: adminSupabase },
       process.env as any,
       { force: req.query.force === "1", full: req.query.full === "1", dry: req.query.dry === "1" }
+    );
+    res.status(out.status).json(out.body);
+  });
+
+  // Tarefa 16: pessoas da Comunidade de Vida e da Aliança (Wop <-> PA); mesma lógica da Function do Cloudflare.
+  app.post("/api/integrations/wop/pessoas/sync", checkManager, async (req, res) => {
+    const out = await wopPessoasSync(
+      { userId: res.locals.user.id, admin: adminSupabase },
+      process.env as any,
+      { force: req.query.force === "1", full: req.query.full === "1" }
     );
     res.status(out.status).json(out.body);
   });
