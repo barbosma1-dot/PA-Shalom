@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Users, Home, Image as ImageIcon, Plus, Pencil, Trash2, X, Lock, ChevronRight, ChevronDown, RefreshCw, UserMinus, UserCheck } from 'lucide-react';
 import { Modal, ModalActions } from './kit';
 import { supabase } from './lib/supabase';
+import { soMissoes } from './lib/setorRegional';
 import { triggerPessoasSync, pessoasSyncStatus, motivoEnvio, type PessoasSyncResult, type PessoasSyncStatus } from './lib/pessoasSync';
 
 interface MissaoRow { id: string; name: string; regional_id?: string }
@@ -87,7 +88,7 @@ export function StatusMissaoCard({ missions, regionalId, missionId }: { missions
     return n;
   });
   const [resumo, setResumo] = useState<Record<string, { vida: number; alianca: number; casas: number }>>({});
-  const lista = useMemo(() => missions
+  const lista = useMemo(() => soMissoes(missions)
     .filter(m => (regionalId === 'all' || m.regional_id === regionalId) && (missionId === 'all' || m.id === missionId))
     .sort((a, b) => a.name.localeCompare(b.name)), [missions, regionalId, missionId]);
 

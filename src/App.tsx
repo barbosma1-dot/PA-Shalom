@@ -62,6 +62,7 @@ import { supabase } from './lib/supabase';
 import { FlowFilterBar, EMPTY_FLOW_FILTER, filterFlowActions, filterFlowTasks, type FlowFilter } from './FlowFilters';
 import { SetorModal, SetoresMapa } from './SetoresMapa';
 import { StatusMissaoCard } from './StatusMissao';
+import { isSetorRegional, soMissoes } from './lib/setorRegional';
 import { useWopEstrutura, WopCodeFields, WopStatusBadge, solicitarConviteWop, consultarStatusWop, subordinateSectorIds, EMPTY_CODE_SELECTION, type CodeSelection } from './WopEstrutura';
 import { TaskScopeBar, EMPTY_TASK_SCOPE, ME as TASK_SCOPE_ME, filterTasksByScope, taskScopeActive, areaOfSector, type TaskScopeFilter, type TaskScopeCtx } from './TaskScope';
 import { BrandMark, BrandLogo, PA_LOGO_ROUND } from './brand';
@@ -6393,7 +6394,7 @@ function MissionsView({
                 {regional.name}
               </h3>
               <p className="text-slate-400 text-[9px] font-bold">
-                {missions.filter(m => m.regional_id === regional.id).length} missões
+                {soMissoes(missions.filter(m => m.regional_id === regional.id)).length} missões
               </p>
               <div className="mt-3 pt-3 border-t border-slate-50">
                 <button 
@@ -6562,7 +6563,7 @@ function AdminView({
       <div className="space-y-8">
         {activeTab === 'users' && (
           <div className="space-y-6">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <h3 className="text-xl font-display font-black text-slate-800">Usuários</h3>
               <button 
                 onClick={onAddUser}
@@ -6573,9 +6574,9 @@ function AdminView({
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredUsers.map(user => (
-                <div key={user.id} className="bg-white p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center justify-between group hover:shadow-md transition-all">
-                  <div className="flex items-center gap-4 min-w-0">
-                    <div className="w-12 h-12 bg-slate-50 rounded-2xl flex items-center justify-center text-brand-600 font-black text-sm border border-slate-100">
+                <div key={user.id} className="bg-white p-4 sm:p-6 rounded-3xl border border-slate-100 shadow-sm flex items-center justify-between gap-2 min-w-0 group hover:shadow-md transition-all">
+                  <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                    <div className="w-12 h-12 shrink-0 bg-slate-50 rounded-2xl flex items-center justify-center text-brand-600 font-black text-sm border border-slate-100">
                       {user.avatar_url ? <img src={user.avatar_url} alt={user.name} className="w-full h-full object-cover rounded-2xl" referrerPolicy="no-referrer" /> : user.name.substring(0, 2).toUpperCase()}
                     </div>
                     <div className="min-w-0">
@@ -6583,7 +6584,7 @@ function AdminView({
                       <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest truncate">{({admin:'Administrador',regional_coordinator:'Responsável Regional',mission_coordinator:'Responsável Local',sector_coordinator:'Coordenador',user:'Membro'} as Record<string,string>)[user.role] || user.role}</p>
                     </div>
                   </div>
-                    <div className="flex gap-1">
+                    <div className="flex gap-1 shrink-0">
                       <button onClick={() => onChangePassword(user)} className="p-2 text-slate-300 hover:text-amber-500 transition-colors" title="Alterar Senha"><Key className="w-4 h-4" /></button>
                       <button onClick={() => onEditUser(user)} className="p-2 text-slate-300 hover:text-brand-600 transition-colors" title="Editar"><Pencil className="w-4 h-4" /></button>
                       {(user.email !== 'barbosma1@gmail.com') && (
@@ -6632,6 +6633,7 @@ function AdminView({
                   <div className="min-w-0 pr-2">
                     <p className="font-bold text-slate-700 text-sm truncate">{mis.name}</p>
                     <p className="text-[10px] text-slate-400 font-medium">{regionals.find(r => r.id === mis.regional_id)?.name || 'Sem Regional'}</p>
+                    {isSetorRegional(mis) && <p className="text-[9px] font-black uppercase tracking-widest text-amber-600 mt-0.5">Setor do Conselho Regional · não é missão</p>}
                   </div>
                   <div className="flex gap-1 shrink-0">
                     <button onClick={() => onEditMission(mis)} className="p-2 text-slate-300 hover:text-brand-600 transition-colors"><Pencil className="w-4 h-4" /></button>
@@ -9096,19 +9098,19 @@ function WopMembersPanel({ onCreate }: { onCreate: (m: WopMember) => void }) {
       {!loading && !error && list.length === 0 && (
         <p className="text-sm text-slate-400 font-bold">Nenhuma conta do Wop encontrada no seu escopo.</p>
       )}
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         {list.map(m => (
-          <div key={m.wop_id} className="flex items-center justify-between gap-4 bg-white p-4 rounded-2xl border border-slate-100 shadow-sm">
-            <div className="min-w-0">
-              <p className="font-bold text-slate-800 truncate">{m.name}</p>
-              <p className="text-xs text-slate-400 font-bold truncate">{m.email}{m.mission_name ? ` · ${m.mission_name}` : ''}</p>
+          <div key={m.wop_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 bg-white p-4 rounded-2xl border border-slate-100 shadow-sm min-w-0">
+            <div className="min-w-0 flex-1 basis-48">
+              <p className="font-bold text-slate-800 break-words">{m.name}</p>
+              <p className="text-xs text-slate-400 font-bold break-all">{m.email}{m.mission_name ? ` · ${m.mission_name}` : ''}</p>
             </div>
             {m.already_in_pa ? (
-              <span className="text-[10px] font-black uppercase tracking-widest text-emerald-600 whitespace-nowrap">Já no PA</span>
+              <span className="text-[10px] font-black uppercase tracking-widest text-emerald-600 whitespace-nowrap shrink-0">Já no PA</span>
             ) : (
               <button
                 onClick={() => onCreate(m)}
-                className="bg-brand-600 text-white px-4 py-2 rounded-xl font-bold text-xs hover:bg-brand-700 transition-all active:scale-95 whitespace-nowrap"
+                className="bg-brand-600 text-white px-4 py-2 rounded-xl font-bold text-xs hover:bg-brand-700 transition-all active:scale-95 whitespace-nowrap shrink-0"
               >
                 Cadastrar no PA
               </button>
