@@ -1,9 +1,10 @@
 // Status da Missão (Dashboard do PA). Visível e editável só pelo Conselho Local da própria missão, pelo
 // Responsável Regional da regional dela e pelo Administrador. O banco impõe isso (RLS: pa_can_manage_mission).
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Users, Home, Image as ImageIcon, Plus, Pencil, Trash2, X, Lock, ChevronRight, ChevronDown } from 'lucide-react';
+import { Users, Home, Image as ImageIcon, Plus, Pencil, Trash2, X, Lock, ChevronRight, ChevronDown, RefreshCw, UserMinus, UserCheck } from 'lucide-react';
 import { Modal, ModalActions } from './kit';
 import { supabase } from './lib/supabase';
+import { triggerPessoasSync, pessoasSyncStatus, motivoEnvio, type PessoasSyncResult, type PessoasSyncStatus } from './lib/pessoasSync';
 
 interface MissaoRow { id: string; name: string; regional_id?: string }
 type Comunidade = 'vida' | 'alianca';
@@ -12,6 +13,8 @@ interface Pessoa {
   civil_status: 'solteiro' | 'casado' | 'celibatario' | 'padre' | null; situation: string | null;
   formative_level: string | null; house_id: string | null; couple_id: string | null;
   human_score: number | null; vocational_score: number | null; notes: string | null;
+  // Sincronização com o Wop (nome, comunidade, nível, missão e ativo vêm e vão; o resto é só do PA)
+  active: boolean; wop_member_id: string | null; wop_pending: boolean; wop_sync_error: string | null;
 }
 interface Casa { id: string; mission_id: string; name: string; address: string | null; score: number | null; score_note: string | null }
 interface Casal { id: string; mission_id: string; community: Comunidade; children_count: number }
@@ -92,12 +95,12 @@ export function StatusMissaoCard({ missions, regionalId, missionId }: { missions
     if (colapsado) return;
     (async () => {
       const [p, h] = await Promise.all([
-        supabase.from('mission_people').select('mission_id, community'),
+        supabase.from('mission_people').select('mission_id, community, active'),
         supabase.from('mission_houses').select('mission_id')
       ]);
       const r: Record<string, { vida: number; alianca: number; casas: number }> = {};
       const get = (id: string) => (r[id] = r[id] || { vida: 0, alianca: 0, casas: 0 });
-      for (const x of (p.data || []) as any[]) get(x.mission_id)[x.community as Comunidade]++;
+      for (const x of (p.data || []) as any[]) if (x.active !== false) get(x.mission_id)[x.community as Comunidade]++;
       for (const x of (h.data || []) as any[]) get(x.mission_id).casas++;
       setResumo(r);
     })();
@@ -155,6 +158,7 @@ export function StatusMissaoPanel({ missao, onClose }: { missao: MissaoRow; onCl
   const [casaModal, setCasaModal] = useState<{ c: Casa | null } | null>(null);
   const [fatoModal, setFatoModal] = useState(false);
   const [novaCelula, setNovaCelula] = useState('');
+  const [sync, setSync] = useState<{ busy: boolean; msg: string; st: PessoasSyncStatus | null }>({ busy: false, msg: '', st: null });
 
   const carregar = useCallback(async () => {
     setCarregando(true); setErro(null);
@@ -181,11 +185,60 @@ export function StatusMissaoPanel({ missao, onClose }: { missao: MissaoRow; onCl
   }, [missao.id]);
   useEffect(() => { carregar(); }, [carregar]);
 
-  const vida = useMemo(() => pessoas.filter(p => p.community === 'vida'), [pessoas]);
-  const alianca = useMemo(() => pessoas.filter(p => p.community === 'alianca'), [pessoas]);
-  const cv = useMemo(() => contar(vida, casais.filter(x => x.community === 'vida')), [vida, casais]);
-  const cal = useMemo(() => contar(alianca, casais.filter(x => x.community === 'alianca')), [alianca, casais]);
+  // Sincroniza as pessoas com o Wop: traz o que mudou lá e envia o que foi editado aqui. O servidor limita a 1 por minuto.
+  const sincronizar = useCallback(async (manual = false) => {
+    setSync(s => ({ ...s, busy: true, msg: manual ? 'Sincronizando…' : s.msg }));
+    const r: PessoasSyncResult = await triggerPessoasSync();
+    const st = await pessoasSyncStatus();
+    let msg = '';
+    if (r.error === 'rede' || r.error === 'sem_sessao') msg = 'Sem conexão para sincronizar agora.';
+    else if (r.configured === false) msg = 'A sincronização com o Wop ainda não está configurada.';
+    else if (r.error) msg = 'Não foi possível sincronizar agora. Tente de novo em instantes.';
+    else if (r.skipped === 'recent') msg = manual ? 'Já sincronizado há menos de 1 minuto.' : '';
+    else if (r.skipped === 'running') msg = 'Outra sincronização está em andamento.';
+    else if (r.push_error === 'chave_recusada') msg = 'O Wop recusou a chave de envio do PA. Avise o administrador.';
+    else if (r.push_error) msg = 'Não foi possível enviar ao Wop agora; as edições continuam aguardando.';
+    else if (r.push_configured === false) msg = 'Recebendo do Wop. O envio das edições do PA ao Wop ainda não está configurado.';
+    setSync({ busy: false, msg, st });
+    if ((r.changed ?? 0) > 0 || (r.push_sent ?? 0) > 0) carregar();
+    return r;
+  }, [carregar]);
+  useEffect(() => { sincronizar(false); }, [sincronizar]);
 
+  // Depois de salvar/desativar, tenta enviar logo; se o limite de 1 min barrar, repete uma vez após 61 s (enquanto o painel estiver aberto).
+  const retryTimer = React.useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(retryTimer.current), []);
+  const aposEdicao = useCallback(async () => {
+    await carregar();
+    const r = await sincronizar(false);
+    if (r.skipped === 'recent' || r.skipped === 'running') {
+      window.clearTimeout(retryTimer.current);
+      retryTimer.current = window.setTimeout(() => { sincronizar(false); }, 61000);
+    }
+  }, [carregar, sincronizar]);
+
+  // Ativos primeiro; inativos (desligados no Wop ou desativados aqui) ficam no fim, apagados, e não entram nos números.
+  const ordem = (a: Pessoa, b: Pessoa) => Number(b.active !== false) - Number(a.active !== false) || a.name.localeCompare(b.name, 'pt');
+  const vida = useMemo(() => pessoas.filter(p => p.community === 'vida').sort(ordem), [pessoas]);
+  const alianca = useMemo(() => pessoas.filter(p => p.community === 'alianca').sort(ordem), [pessoas]);
+  const vidaAtiva = useMemo(() => vida.filter(p => p.active !== false), [vida]);
+  const aliancaAtiva = useMemo(() => alianca.filter(p => p.active !== false), [alianca]);
+  const cv = useMemo(() => contar(vidaAtiva, casais.filter(x => x.community === 'vida')), [vidaAtiva, casais]);
+  const cal = useMemo(() => contar(aliancaAtiva, casais.filter(x => x.community === 'alianca')), [aliancaAtiva, casais]);
+  const pendentes = pessoas.filter(p => p.wop_pending).length;
+  const comErro = pessoas.filter(p => p.wop_sync_error).length;
+
+  // Pessoa que vem do Wop nunca é apagada aqui (voltaria na próxima ressincronização): é desativada ou reativada, e a mudança vai ao Wop.
+  const alternarAtivo = async (p: Pessoa) => {
+    const ativar = p.active === false;
+    if (!window.confirm(ativar ? `Reativar ${p.name}? A mudança também vai para o Wop.` : `Desativar ${p.name}? Ela some dos números e a mudança também vai para o Wop. Nada é apagado.`)) return;
+    const { error } = await supabase.from('mission_people').update({
+      active: ativar,
+      situation: ativar ? (p.situation === 'Afastado' ? 'Ativo' : p.situation) : (!p.situation || p.situation === 'Ativo' ? 'Afastado' : p.situation)
+    }).eq('id', p.id);
+    if (error) { setErro(error.message); return; }
+    aposEdicao();
+  };
   const apagarPessoa = async (p: Pessoa) => {
     if (!window.confirm(`Remover ${p.name}?`)) return;
     const { error } = await supabase.from('mission_people').delete().eq('id', p.id);
@@ -214,13 +267,13 @@ export function StatusMissaoPanel({ missao, onClose }: { missao: MissaoRow; onCl
     if (error) setErro(error.message); else carregar();
   };
 
-  const porCasa = (id: string) => vida.filter(p => p.house_id === id);
+  const porCasa = (id: string) => vidaAtiva.filter(p => p.house_id === id);
   const nomeCasa = (id: string | null) => casas.find(c => c.id === id)?.name;
 
   const cartaoPessoa = (p: Pessoa) => (
-    <div key={p.id} className="p-3 rounded-2xl border border-slate-100 flex items-start justify-between gap-3">
+    <div key={p.id} className={`p-3 rounded-2xl border border-slate-100 flex items-start justify-between gap-3 ${p.active === false ? 'opacity-60' : ''}`}>
       <div className="min-w-0">
-        <p className="font-bold text-slate-800 text-sm truncate">{p.name}</p>
+        <p className="font-bold text-slate-800 text-sm truncate">{p.name}{p.active === false && <span className="ml-2 text-[9px] font-black uppercase tracking-widest text-slate-400">Inativo</span>}</p>
         <p className="text-[11px] font-bold text-slate-400">
           {[p.sex === 'M' ? 'Homem' : p.sex === 'F' ? 'Mulher' : null, CIVIL.find(c => c.k === p.civil_status)?.t, p.formative_level, p.situation, p.community === 'vida' ? nomeCasa(p.house_id) : null].filter(Boolean).join(' · ') || 'Sem detalhes'}
         </p>
@@ -228,10 +281,17 @@ export function StatusMissaoPanel({ missao, onClose }: { missao: MissaoRow; onCl
           Humano {p.human_score ?? '—'}/10 · Vocacional {p.vocational_score ?? '—'}/10
         </p>
         {p.notes && <p className="text-[11px] text-slate-500 mt-1">{p.notes}</p>}
+        {p.wop_sync_error
+          ? <p className="text-[10px] font-bold text-rose-500 mt-1">{motivoEnvio(p.wop_sync_error)} Edite e salve para tentar de novo.</p>
+          : p.wop_pending
+            ? <p className="text-[10px] font-bold text-amber-600 mt-1">Aguardando envio ao Wop</p>
+            : p.wop_member_id && <p className="text-[10px] font-bold text-emerald-600 mt-1">Sincronizado com o Wop</p>}
       </div>
       <div className="flex gap-1 shrink-0">
         <button type="button" onClick={() => setPessoaModal({ p, comunidade: p.community })} className="p-2 rounded-xl bg-slate-50 text-slate-500 hover:bg-slate-100" aria-label="Editar"><Pencil className="w-4 h-4" /></button>
-        <button type="button" onClick={() => apagarPessoa(p)} className="p-2 rounded-xl bg-rose-50 text-rose-500 hover:bg-rose-100" aria-label="Remover"><Trash2 className="w-4 h-4" /></button>
+        {p.wop_member_id
+          ? <button type="button" onClick={() => alternarAtivo(p)} className={`p-2 rounded-xl ${p.active === false ? 'bg-emerald-50 text-emerald-600 hover:bg-emerald-100' : 'bg-rose-50 text-rose-500 hover:bg-rose-100'}`} aria-label={p.active === false ? 'Reativar' : 'Desativar'}>{p.active === false ? <UserCheck className="w-4 h-4" /> : <UserMinus className="w-4 h-4" />}</button>
+          : <button type="button" onClick={() => apagarPessoa(p)} className="p-2 rounded-xl bg-rose-50 text-rose-500 hover:bg-rose-100" aria-label="Remover"><Trash2 className="w-4 h-4" /></button>}
       </div>
     </div>
   );
@@ -271,6 +331,15 @@ export function StatusMissaoPanel({ missao, onClose }: { missao: MissaoRow; onCl
             className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border whitespace-nowrap ${aba === k ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-500 border-slate-200'}`}>{t}</button>
         ))}
       </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-bold text-slate-400">
+        <button type="button" onClick={() => sincronizar(true)} disabled={sync.busy} className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-50 text-slate-500 hover:bg-slate-100 disabled:opacity-50">
+          <RefreshCw className={`w-3 h-3 ${sync.busy ? 'animate-spin' : ''}`} />Sincronizar com o Wop
+        </button>
+        <span>{sync.st?.last_ok_at ? `Última sincronização: ${new Date(sync.st.last_ok_at).toLocaleString('pt-BR')}` : 'Ainda não sincronizado'}</span>
+        {pendentes > 0 && <span className="text-amber-600">{pendentes} aguardando envio</span>}
+        {comErro > 0 && <span className="text-rose-500">{comErro} com erro de envio</span>}
+        {sync.msg && <span className="text-slate-500">{sync.msg}</span>}
+      </div>
       {carregando && <p className="text-xs font-bold text-slate-400">Carregando…</p>}
       {erro && <p className="text-xs font-bold text-rose-500">{erro}</p>}
 
@@ -280,7 +349,7 @@ export function StatusMissaoPanel({ missao, onClose }: { missao: MissaoRow; onCl
             <h5 className="text-[11px] font-black uppercase tracking-widest text-slate-500">Comunidade de Vida</h5>
             {blocoNumeros(cv, <>
               <Stat t="Filhos de casais" v={cv.filhos} />
-              <Stat t="Residências" v={casas.length} sub={casas.length ? `${(vida.filter(p => p.house_id).length / casas.length).toFixed(1).replace('.', ',')} pessoas por residência` : undefined} />
+              <Stat t="Residências" v={casas.length} sub={casas.length ? `${(vidaAtiva.filter(p => p.house_id).length / casas.length).toFixed(1).replace('.', ',')} pessoas por residência` : undefined} />
               <Stat t="Nota das residências (média)" v={media(casas.map(c => c.score))} />
             </>)}
             <p className="text-[10px] font-black uppercase tracking-widest text-slate-400">Por nível formativo</p>
@@ -353,7 +422,7 @@ export function StatusMissaoPanel({ missao, onClose }: { missao: MissaoRow; onCl
               </div>
             );
           })}
-          {vida.some(p => !p.house_id) && <p className="text-[11px] font-bold text-amber-600">{vida.filter(p => !p.house_id).length} missionário(s) sem residência.</p>}
+          {vidaAtiva.some(p => !p.house_id) && <p className="text-[11px] font-bold text-amber-600">{vidaAtiva.filter(p => !p.house_id).length} missionário(s) sem residência.</p>}
         </div>
       )}
 
@@ -379,7 +448,7 @@ export function StatusMissaoPanel({ missao, onClose }: { missao: MissaoRow; onCl
 
       {pessoaModal && (
         <PessoaModal missionId={missao.id} comunidade={pessoaModal.comunidade} editing={pessoaModal.p} casas={casas} pessoas={pessoas} casais={casais}
-          onClose={() => setPessoaModal(null)} onSaved={carregar} onError={setErro} />
+          onClose={() => setPessoaModal(null)} onSaved={aposEdicao} onError={setErro} />
       )}
       {casaModal && <CasaModal missionId={missao.id} editing={casaModal.c} onClose={() => setCasaModal(null)} onSaved={carregar} onError={setErro} />}
       {fatoModal && <FatoModal missionId={missao.id} onClose={() => setFatoModal(false)} onSaved={carregar} onError={setErro} />}
@@ -407,6 +476,7 @@ function PessoaModal({ missionId, comunidade, editing, casas, pessoas, casais, o
   const [humano, setHumano] = useState(editing?.human_score != null ? String(editing.human_score) : '');
   const [vocacional, setVocacional] = useState(editing?.vocational_score != null ? String(editing.vocational_score) : '');
   const [notas, setNotas] = useState(editing?.notes || '');
+  const [ativo, setAtivo] = useState(editing ? editing.active !== false : true);
   const [saving, setSaving] = useState(false);
   const niveis = comunidade === 'vida' ? NIVEIS_CV : NIVEIS_CAL;
   const casaisDaComunidade = casais.filter(c => c.community === comunidade);
@@ -432,7 +502,8 @@ function PessoaModal({ missionId, comunidade, editing, casas, pessoas, casais, o
         mission_id: missionId, community: comunidade, name: name.trim(), sex: sex || null, civil_status: civil || null,
         situation: situacao || null, formative_level: nivel || null, house_id: comunidade === 'vida' ? (casaId || null) : null,
         couple_id, human_score: nota(humano), vocational_score: nota(vocacional), notes: notas.trim() || null,
-        updated_at: new Date().toISOString()
+        active: ativo
+        // updated_at é carimbado pelo banco quando muda nome, nível ou ativo (relógio do aparelho não entra na regra "vale a mais recente")
       };
       const { error } = editing
         ? await supabase.from('mission_people').update(row).eq('id', editing.id)
@@ -459,6 +530,15 @@ function PessoaModal({ missionId, comunidade, editing, casas, pessoas, casais, o
           <div className="space-y-1"><label className={lbl}>Nível formativo</label>
             <select value={nivel} onChange={e => setNivel(e.target.value)} className={cls}><option value="">—</option>{niveis.map(n => <option key={n} value={n}>{n}</option>)}</select></div>
         </div>
+        <label className="flex items-center gap-2 text-sm font-bold text-slate-700">
+          <input type="checkbox" checked={ativo} onChange={e => {
+            const v = e.target.checked; setAtivo(v);
+            if (!v && (situacao === '' || situacao === 'Ativo')) setSituacao('Afastado');
+            if (v && situacao === 'Afastado') setSituacao('Ativo');
+          }} />
+          Ativo na comunidade
+        </label>
+        <p className="text-[10px] font-bold text-slate-400">Nome, comunidade, nível, missão e “ativo” são sincronizados com o Wop (vale a edição mais recente). Sexo, estado, residência, casal, notas e as demais informações ficam só no PA.</p>
         {comunidade === 'vida' && (
           <div className="space-y-1"><label className={lbl}>Residência comunitária</label>
             <select value={casaId} onChange={e => setCasaId(e.target.value)} className={cls}><option value="">Sem residência</option>{casas.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
