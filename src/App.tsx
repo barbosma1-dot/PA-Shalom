@@ -369,6 +369,7 @@ export default function App() {
   const [globalRegionalId, setGlobalRegionalId] = useState<string | null>(null);
   const [globalMissionId, setGlobalMissionId] = useState<string | null>(null);
   const [timelineStatusFilter, setTimelineStatusFilter] = useState<TimelineStatusFilter>('all');
+  const [timelineMemberId, setTimelineMemberId] = useState<string | null>(null);
   const [focusActionTaskId, setFocusActionTaskId] = useState<string | null>(null);
   const [globalSectorId, setGlobalSectorId] = useState<string | null>(null);
   const [actionSearch, setActionSearch] = useState('');
@@ -3465,7 +3466,7 @@ export default function App() {
               label="Cronograma" 
               active={currentView === 'timeline'} 
               collapsed={isSidebarCollapsed}
-              onClick={() => { setTimelineStatusFilter('all'); setCurrentView('timeline'); setLastView('timeline'); }}
+              onClick={() => { setTimelineStatusFilter('all'); setTimelineMemberId(null); setCurrentView('timeline'); setLastView('timeline'); }}
             />
             {(isAdmin || isPrimaryAdmin || currentUser?.role === 'regional_coordinator') && (
               <SidebarLink 
@@ -3587,7 +3588,7 @@ export default function App() {
               icon={<Calendar className="w-5 h-5" />} 
               label="Acompanhamento" 
               active={currentView === 'timeline'} 
-              onClick={() => { setTimelineStatusFilter('all'); setCurrentView('timeline'); setLastView('timeline'); setIsSidebarOpen(false); }}
+              onClick={() => { setTimelineStatusFilter('all'); setTimelineMemberId(null); setCurrentView('timeline'); setLastView('timeline'); setIsSidebarOpen(false); }}
             />
             <SidebarLink 
               icon={<UserIcon className="w-5 h-5" />} 
@@ -3841,9 +3842,16 @@ export default function App() {
             )}
 
             {currentView === 'timeline' && (
+              <>
+              {timelineMemberId && (
+                <div className="mb-4 flex items-center justify-between gap-3 bg-brand-50 border border-brand-100 rounded-2xl px-4 py-3">
+                  <span className="text-sm font-bold text-brand-700 truncate">Filtrado por membro: {users.find(u => u.id === timelineMemberId)?.name || '—'}</span>
+                  <button type="button" onClick={() => setTimelineMemberId(null)} className="shrink-0 px-3 py-1.5 bg-white text-brand-600 rounded-lg text-[10px] font-black uppercase tracking-widest border border-brand-100">Limpar filtro</button>
+                </div>
+              )}
               <TimelineView 
-                actions={actions}
-                tasks={tasks}
+                actions={timelineMemberId ? actions.filter(a => a.responsible_id === timelineMemberId || tasks.some(t => t.action_id === a.id && t.responsible_id === timelineMemberId)) : actions}
+                tasks={timelineMemberId ? tasks.filter(t => t.responsible_id === timelineMemberId) : tasks}
                 viewType={timelineViewType}
                 setViewType={setTimelineViewType}
                 onActionClick={(id) => { 
@@ -3869,6 +3877,7 @@ export default function App() {
                 setStatusFilter={setTimelineStatusFilter}
                 onOpenDailyTask={(id) => { setFocusDailyTaskId(id); setCurrentView('daily'); }}
               />
+              </>
             )}
 
             {currentView === 'action-details' && (
@@ -4109,6 +4118,17 @@ export default function App() {
               setGlobalRegionalId(sc.regionalId === 'all' ? null : sc.regionalId);
               setGlobalMissionId(sc.missionId === 'all' ? null : sc.missionId);
               setGlobalSectorId(null);
+              setTimelineMemberId(null);
+              setLastView('timeline');
+              setCurrentView('timeline');
+            }}
+            onOpenMember={(id) => {
+              setTimelineViewType('tasks');
+              setTimelineStatusFilter('all');
+              setGlobalRegionalId(null);
+              setGlobalMissionId(null);
+              setGlobalSectorId(null);
+              setTimelineMemberId(id);
               setLastView('timeline');
               setCurrentView('timeline');
             }}
@@ -8884,8 +8904,9 @@ function WopMembersPanel({ onCreate }: { onCreate: (m: WopMember) => void }) {
 }
 
 function RoutinePanel({
-  tasks, users, currentUser, isCoordinator, onOpenDailyTask, onOpenAction, onOpenTimeline
+  tasks, users, currentUser, isCoordinator, onOpenDailyTask, onOpenAction, onOpenTimeline, onOpenMember
 }: {
+  onOpenMember: (memberId: string) => void;
   onOpenTimeline: (f: TimelineStatusFilter) => void;
   tasks: Task[];
   users: User[];
@@ -9015,19 +9036,81 @@ function RoutinePanel({
             ) : (
               <div className="max-h-72 overflow-y-auto space-y-1 pr-1">
                 {members.map(m => (
-                  <div key={m.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2 rounded-xl hover:bg-slate-50">
+                  <button key={m.id} type="button" onClick={() => onOpenMember(m.id)} title="Ver tarefas e ações deste membro" className="w-full text-left flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-2 rounded-xl hover:bg-brand-50 active:scale-[0.99] transition-all">
                     <span className="min-w-0 max-w-full text-sm font-bold text-slate-800 truncate">{m.name}</span>
                     <span className="flex flex-wrap items-center gap-1.5 text-[10px] font-black uppercase">
                       {m.late > 0 && <span className="px-2 py-1 rounded-full bg-rose-50 text-rose-600">{m.late} atrasada{m.late > 1 ? 's' : ''}</span>}
                       <span className="px-2 py-1 rounded-full bg-slate-100 text-slate-500">{m.open} aberta{m.open !== 1 ? 's' : ''}</span>
                       <span className="px-2 py-1 rounded-full bg-emerald-50 text-emerald-600">{m.done} ok</span>
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             )}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+function MyTasksBoard({ tasks, onOpenTask }: { tasks: Task[]; onOpenTask: (t: Task) => void }) {
+  const [filter, setFilter] = useState<'all' | Task['status']>('all');
+  const [q, setQ] = useState('');
+  const today = new Date().toLocaleDateString('en-CA');
+  const cols: { id: Task['status']; label: string; cls: string }[] = [
+    { id: 'a realizar', label: 'A realizar', cls: 'bg-brand-50 text-brand-600' },
+    { id: 'fazendo', label: 'Fazendo', cls: 'bg-amber-50 text-amber-600' },
+    { id: 'impedido', label: 'Impedido', cls: 'bg-orange-50 text-orange-600' },
+    { id: 'realizado', label: 'Realizado', cls: 'bg-emerald-50 text-emerald-600' }
+  ];
+  const visible = useMemo(() => tasks.filter(t =>
+    t.status !== 'cancelado' &&
+    (filter === 'all' || t.status === filter) &&
+    (!q.trim() || t.title.toLowerCase().includes(q.trim().toLowerCase()))
+  ), [tasks, filter, q]);
+  const shownCols = filter === 'all' ? cols : cols.filter(c => c.id === filter);
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center gap-2 px-1">
+        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Minhas tarefas</span>
+        <div className="h-px flex-1 bg-slate-100"></div>
+        <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{visible.length}</span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {[{ id: 'all', label: 'Todas' }, ...cols].map(c => (
+          <button key={c.id} type="button" onClick={() => setFilter(c.id as any)}
+            className={`px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest border transition-all ${filter === c.id ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-500 border-slate-200 hover:border-brand-200'}`}>
+            {c.label}
+          </button>
+        ))}
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar tarefa..."
+          className="ml-auto min-w-0 w-full sm:w-56 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 outline-none focus:border-brand-500" />
+      </div>
+      <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
+        {shownCols.map(col => {
+          const items = visible.filter(t => t.status === col.id).sort((a, b) => String(a.due_date || '9999').localeCompare(String(b.due_date || '9999')));
+          return (
+            <div key={col.id} className="snap-start shrink-0 w-72 sm:flex-1 sm:min-w-[14rem] bg-slate-50/70 rounded-2xl p-3 space-y-2 border border-slate-100">
+              <div className="flex items-center justify-between">
+                <span className={`px-2 py-1 rounded-full text-[10px] font-black uppercase ${col.cls}`}>{col.label}</span>
+                <span className="text-[10px] font-black text-slate-400">{items.length}</span>
+              </div>
+              {items.length === 0 ? (
+                <p className="text-xs text-slate-300 font-medium text-center py-4">Vazio</p>
+              ) : items.map(t => {
+                const d = String(t.due_date || '').slice(0, 10);
+                const late = col.id !== 'realizado' && !!d && d < today;
+                return (
+                  <button key={t.id} type="button" onClick={() => onOpenTask(t)} className="w-full text-left bg-white p-3 rounded-xl border border-slate-100 shadow-sm hover:border-brand-200 transition-all">
+                    <span className="block text-sm font-bold text-slate-800 line-clamp-2">{t.title}</span>
+                    <span className={`block text-[11px] font-bold mt-1 ${late ? 'text-rose-600' : 'text-slate-400'}`}>{d ? (late ? 'Atrasada · ' : '') + d.split('-').reverse().join('/') : 'Sem prazo'}</span>
+                  </button>
+                );
+              })}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -9050,8 +9133,10 @@ function DashboardView({
   years,
   onOpenDailyTask,
   onOpenAction,
-  onOpenTimeline
+  onOpenTimeline,
+  onOpenMember
 }: { 
+  onOpenMember: (memberId: string) => void,
   onOpenTimeline: (f: TimelineStatusFilter, scope: { regionalId: string; missionId: string }) => void,
   allTasks: Task[],
   users: User[],
@@ -9254,7 +9339,115 @@ function DashboardView({
         </div>
       </div>
 
+      {/* Goals Progress */}
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="p-2 bg-amber-50 rounded-lg text-amber-600">
+              <Target className="w-4 h-4" />
+            </div>
+            <h3 className="font-display font-bold text-slate-900 text-sm">Acompanhamento de Metas</h3>
+          </div>
+          <span className="px-2 py-0.5 bg-brand-50 text-brand-700 text-[8px] font-black uppercase rounded-full tracking-widest">
+            {filteredGoals.length} Metas
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3">
+          {goalProgressData.map((goal, idx) => {
+            const originalGoal = goals.find(g => g.id === goal.id);
+            return (
+              <motion.div 
+                key={idx}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: idx * 0.05 }}
+                onClick={() => originalGoal && onEditGoal(originalGoal)}
+                className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-all group relative overflow-hidden cursor-pointer"
+              >
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
+                  <div className="flex-1 space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h4 className="font-display font-black text-slate-900 text-sm truncate">{goal.name}</h4>
+                      <span className="flex items-center gap-1 text-[9px] font-black text-brand-600 bg-brand-50 px-2 py-0.5 rounded-lg border border-brand-100 uppercase tracking-tighter">
+                         <Globe className="w-2.5 h-2.5" />
+                         {missions.find(m => m.id === goal.mission_id)?.name || 'Sem Missão'}
+                      </span>
+                      {goal.isReached && (
+                        <div className="flex items-center gap-1 px-1.5 py-0.5 bg-emerald-500 text-white text-[7px] font-black uppercase rounded-full shadow-sm">
+                          <CheckCircle2 className="w-2.5 h-2.5" /> Sucesso
+                        </div>
+                      )}
+                    </div>
+                    
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div className="space-y-0.5">
+                        <span className="text-[8px] uppercase font-black text-slate-400 tracking-tighter text-xs">Missão</span>
+                        <div className="px-2 py-1 bg-slate-50 rounded-lg text-xs font-bold text-slate-600 border border-slate-100 truncate">
+                          {missions.find(m => m.id === goal.mission_id)?.name || 'Sem Missão'}
+                        </div>
+                      </div>
+                      <div className="space-y-0.5">
+                        <span className="text-[8px] uppercase font-black text-slate-400 tracking-tighter text-xs">Base</span>
+                        <div className="px-2 py-1 bg-slate-50 rounded-lg text-xs font-bold text-slate-600 border border-slate-100">{goal.base}</div>
+                      </div>
+                      <div className="space-y-0.5">
+                        <span className="text-[8px] uppercase font-black text-brand-500 tracking-tighter text-xs">Atual</span>
+                        <div className="px-2 py-1 bg-brand-50 rounded-lg text-xs font-bold text-brand-700 border border-brand-100">{goal.current}</div>
+                      </div>
+                      <div className="space-y-0.5">
+                        <span className="text-[8px] uppercase font-black text-emerald-500 tracking-tighter text-xs">Meta</span>
+                        <div className="px-2 py-1 bg-emerald-50 rounded-lg text-xs font-bold text-emerald-700 border border-emerald-100">{goal.target}</div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="w-full lg:w-64 space-y-2 bg-slate-50/50 p-3 rounded-xl border border-slate-100/50">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Percentual de Conclusão</span>
+                      <span className={`text-sm font-black ${goal.isReached ? 'text-emerald-600' : 'text-brand-600'}`}>{goal.progress}%</span>
+                    </div>
+                    <div className="h-2.5 w-full bg-white rounded-full overflow-hidden border border-slate-200 p-0.5 flex items-center shadow-inner">
+                      <motion.div 
+                        initial={{ width: 0 }}
+                        animate={{ width: `${goal.progress}%` }}
+                        transition={{ duration: 1.5, ease: "circOut" }}
+                        className={`h-full rounded-full ${goal.isReached ? 'bg-gradient-to-r from-emerald-400 to-emerald-600' : 'bg-gradient-to-r from-brand-400 to-brand-600'} shadow-sm`}
+                      />
+                    </div>
+                  </div>
+
+                  {originalGoal && (
+                    <button 
+                      onClick={() => onEditGoal(originalGoal)}
+                      className="hidden lg:flex p-3 bg-white border border-slate-100 rounded-xl text-slate-400 hover:text-brand-600 hover:border-brand-200 transition-all opacity-0 group-hover:opacity-100"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </motion.div>
+            );
+          })}
+          {goals.length === 0 && (
+            <div className="py-16 text-center bg-white rounded-[2rem] border border-dashed border-slate-200">
+              <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-4">
+                <Target className="w-8 h-8 text-slate-200" />
+              </div>
+              <h3 className="text-lg font-display font-black text-slate-900 mb-1">Nenhuma meta ativa</h3>
+              <p className="text-slate-400 text-xs font-medium max-w-xs mx-auto">As metas definidas para as missões e regionais aparecerão aqui.</p>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <MyTasksBoard
+        tasks={routineTasks.filter(t => t.responsible_id === currentUser?.id)}
+        onOpenTask={(t) => (t.action_id ? onOpenAction(t.action_id) : onOpenDailyTask(t.id))}
+      />
+
       <RoutinePanel
+        onOpenMember={onOpenMember}
         tasks={routineTasks}
         users={users}
         currentUser={currentUser}
@@ -9427,110 +9620,6 @@ function DashboardView({
             </div>
           )
         )}
-      </div>
-
-
-
-      {/* Goals Progress */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-amber-50 rounded-lg text-amber-600">
-              <Target className="w-4 h-4" />
-            </div>
-            <h3 className="font-display font-bold text-slate-900 text-sm">Acompanhamento de Metas</h3>
-          </div>
-          <span className="px-2 py-0.5 bg-brand-50 text-brand-700 text-[8px] font-black uppercase rounded-full tracking-widest">
-            {filteredGoals.length} Metas
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 gap-3">
-          {goalProgressData.map((goal, idx) => {
-            const originalGoal = goals.find(g => g.id === goal.id);
-            return (
-              <motion.div 
-                key={idx}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: idx * 0.05 }}
-                onClick={() => originalGoal && onEditGoal(originalGoal)}
-                className="bg-white p-4 rounded-2xl border border-slate-100 shadow-sm hover:shadow-md transition-all group relative overflow-hidden cursor-pointer"
-              >
-                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 relative z-10">
-                  <div className="flex-1 space-y-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h4 className="font-display font-black text-slate-900 text-sm truncate">{goal.name}</h4>
-                      <span className="flex items-center gap-1 text-[9px] font-black text-brand-600 bg-brand-50 px-2 py-0.5 rounded-lg border border-brand-100 uppercase tracking-tighter">
-                         <Globe className="w-2.5 h-2.5" />
-                         {missions.find(m => m.id === goal.mission_id)?.name || 'Sem Missão'}
-                      </span>
-                      {goal.isReached && (
-                        <div className="flex items-center gap-1 px-1.5 py-0.5 bg-emerald-500 text-white text-[7px] font-black uppercase rounded-full shadow-sm">
-                          <CheckCircle2 className="w-2.5 h-2.5" /> Sucesso
-                        </div>
-                      )}
-                    </div>
-                    
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                      <div className="space-y-0.5">
-                        <span className="text-[8px] uppercase font-black text-slate-400 tracking-tighter text-xs">Missão</span>
-                        <div className="px-2 py-1 bg-slate-50 rounded-lg text-xs font-bold text-slate-600 border border-slate-100 truncate">
-                          {missions.find(m => m.id === goal.mission_id)?.name || 'Sem Missão'}
-                        </div>
-                      </div>
-                      <div className="space-y-0.5">
-                        <span className="text-[8px] uppercase font-black text-slate-400 tracking-tighter text-xs">Base</span>
-                        <div className="px-2 py-1 bg-slate-50 rounded-lg text-xs font-bold text-slate-600 border border-slate-100">{goal.base}</div>
-                      </div>
-                      <div className="space-y-0.5">
-                        <span className="text-[8px] uppercase font-black text-brand-500 tracking-tighter text-xs">Atual</span>
-                        <div className="px-2 py-1 bg-brand-50 rounded-lg text-xs font-bold text-brand-700 border border-brand-100">{goal.current}</div>
-                      </div>
-                      <div className="space-y-0.5">
-                        <span className="text-[8px] uppercase font-black text-emerald-500 tracking-tighter text-xs">Meta</span>
-                        <div className="px-2 py-1 bg-emerald-50 rounded-lg text-xs font-bold text-emerald-700 border border-emerald-100">{goal.target}</div>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="w-full lg:w-64 space-y-2 bg-slate-50/50 p-3 rounded-xl border border-slate-100/50">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Percentual de Conclusão</span>
-                      <span className={`text-sm font-black ${goal.isReached ? 'text-emerald-600' : 'text-brand-600'}`}>{goal.progress}%</span>
-                    </div>
-                    <div className="h-2.5 w-full bg-white rounded-full overflow-hidden border border-slate-200 p-0.5 flex items-center shadow-inner">
-                      <motion.div 
-                        initial={{ width: 0 }}
-                        animate={{ width: `${goal.progress}%` }}
-                        transition={{ duration: 1.5, ease: "circOut" }}
-                        className={`h-full rounded-full ${goal.isReached ? 'bg-gradient-to-r from-emerald-400 to-emerald-600' : 'bg-gradient-to-r from-brand-400 to-brand-600'} shadow-sm`}
-                      />
-                    </div>
-                  </div>
-
-                  {originalGoal && (
-                    <button 
-                      onClick={() => onEditGoal(originalGoal)}
-                      className="hidden lg:flex p-3 bg-white border border-slate-100 rounded-xl text-slate-400 hover:text-brand-600 hover:border-brand-200 transition-all opacity-0 group-hover:opacity-100"
-                    >
-                      <Pencil className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </motion.div>
-            );
-          })}
-          {goals.length === 0 && (
-            <div className="py-16 text-center bg-white rounded-[2rem] border border-dashed border-slate-200">
-              <div className="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center mx-auto mb-4">
-                <Target className="w-8 h-8 text-slate-200" />
-              </div>
-              <h3 className="text-lg font-display font-black text-slate-900 mb-1">Nenhuma meta ativa</h3>
-              <p className="text-slate-400 text-xs font-medium max-w-xs mx-auto">As metas definidas para as missões e regionais aparecerão aqui.</p>
-            </div>
-          )}
-        </div>
       </div>
     </div>
   );
