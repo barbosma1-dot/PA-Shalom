@@ -1,7 +1,7 @@
 // Status da Missão (Dashboard do PA). Visível e editável só pelo Conselho Local da própria missão, pelo
 // Responsável Regional da regional dela e pelo Administrador. O banco impõe isso (RLS: pa_can_manage_mission).
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Users, Home, Image as ImageIcon, Plus, Pencil, Trash2, X, Lock, ChevronRight } from 'lucide-react';
+import { Users, Home, Image as ImageIcon, Plus, Pencil, Trash2, X, Lock, ChevronRight, ChevronDown } from 'lucide-react';
 import { Modal, ModalActions } from './kit';
 import { supabase } from './lib/supabase';
 
@@ -74,12 +74,22 @@ function contar(pessoas: Pessoa[], casais: Casal[]) {
 // ---------------------------------------------------------------------------------------------
 export function StatusMissaoCard({ missions, regionalId, missionId }: { missions: MissaoRow[]; regionalId: string; missionId: string }) {
   const [aberta, setAberta] = useState<string | null>(null);
+  // Dobrável como os outros cartões do Dashboard; o estado fica salvo neste aparelho.
+  const [colapsado, setColapsado] = useState<boolean>(() => {
+    try { return localStorage.getItem('pa.statusMissao.colapsado') !== '0'; } catch { return true; }
+  });
+  const alternar = () => setColapsado(c => {
+    const n = !c;
+    try { localStorage.setItem('pa.statusMissao.colapsado', n ? '1' : '0'); } catch { /* sem armazenamento */ }
+    return n;
+  });
   const [resumo, setResumo] = useState<Record<string, { vida: number; alianca: number; casas: number }>>({});
   const lista = useMemo(() => missions
     .filter(m => (regionalId === 'all' || m.regional_id === regionalId) && (missionId === 'all' || m.id === missionId))
     .sort((a, b) => a.name.localeCompare(b.name)), [missions, regionalId, missionId]);
 
   useEffect(() => {
+    if (colapsado) return;
     (async () => {
       const [p, h] = await Promise.all([
         supabase.from('mission_people').select('mission_id, community'),
@@ -91,16 +101,19 @@ export function StatusMissaoCard({ missions, regionalId, missionId }: { missions
       for (const x of (h.data || []) as any[]) get(x.mission_id).casas++;
       setResumo(r);
     })();
-  }, [aberta]);
+  }, [aberta, colapsado]);
 
   const missao = missions.find(m => m.id === aberta);
   return (
     <div className="space-y-4 bg-white p-5 rounded-3xl border border-slate-100">
-      <div className="flex items-center gap-2">
+      <button type="button" onClick={alternar} aria-expanded={!colapsado} className="w-full flex items-center gap-2 text-left">
         <div className="p-2 bg-emerald-50 rounded-lg text-emerald-600"><Users className="w-4 h-4" /></div>
         <h3 className="font-display font-bold text-slate-900 text-sm">Status da Missão</h3>
         <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase tracking-widest text-slate-400"><Lock className="w-3 h-3" />Conselho Local e acima</span>
-      </div>
+        <ChevronDown className={`w-4 h-4 text-slate-400 ml-auto transition-transform ${colapsado ? '-rotate-90' : ''}`} />
+      </button>
+      {!colapsado && (<>
+      <p className="text-[11px] font-bold text-slate-400">Toque numa missão para lançar e ver o histórico, os missionários, as residências e a Aliança.</p>
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {lista.map(m => {
           const r = resumo[m.id] || { vida: 0, alianca: 0, casas: 0 };
@@ -118,6 +131,7 @@ export function StatusMissaoCard({ missions, regionalId, missionId }: { missions
         {!lista.length && <p className="text-xs font-bold text-slate-400">Nenhuma missão neste filtro.</p>}
       </div>
       {missao && <StatusMissaoPanel missao={missao} onClose={() => setAberta(null)} />}
+      </>)}
     </div>
   );
 }
