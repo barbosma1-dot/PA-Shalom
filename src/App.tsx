@@ -59,6 +59,7 @@ import {
   Tooltip as RechartsTooltip 
 } from 'recharts';
 import { supabase } from './lib/supabase';
+import { useWopEstrutura, WopCodeFields, WopStatusBadge, solicitarConviteWop, consultarStatusWop } from './WopEstrutura';
 import { BrandMark, BrandLogo, PA_LOGO_ROUND } from './brand';
 import { readSsoFromUrl } from './lib/ssoUrl';
 import { showLocalNotification } from './lib/pwa';
@@ -186,6 +187,10 @@ interface AccessCode {
   max_uses: number;
   current_uses: number;
   created_at: string;
+  wop_funcao_slug?: string | null;
+  wop_no_id?: string | null;
+  wop_status?: 'nao_enviado' | 'pendente' | 'autorizado' | 'rejeitado' | 'falhou' | null;
+  wop_msg?: string | null;
 }
 
 enum OperationType {
@@ -4053,7 +4058,7 @@ export default function App() {
                     }
                   });
                 }}
-                onGenerateCode={async (role, regionalId, missionId, sectorId, maxUses) => {
+                onGenerateCode={async (role, regionalId, missionId, sectorId, maxUses, wop) => {
                   const characters = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
                   let code = '';
                   for (let i = 0; i < 6; i++) {
@@ -4064,11 +4069,27 @@ export default function App() {
                       code, role, regional_id: regionalId, mission_id: missionId, sector_id: sectorId, max_uses: maxUses
                     });
                     if (error) throw error;
-                    setAlertModal({ title: 'Sucesso', message: `Código ${code} gerado!` });
+                    if (!wop) {
+                      setAlertModal({ title: 'Sucesso', message: `Código ${code} gerado!` });
+                      return;
+                    }
+                    // Pede ao Wop a autorização do cargo na estrutura. O código já existe no PA; se o envio falhar, dá para reenviar.
+                    const { data: created } = await supabase.from('access_codes').select('id').eq('code', code).maybeSingle();
+                    if (!created?.id) {
+                      setAlertModal({ title: 'Código gerado', message: `Código ${code} gerado, mas não foi possível enviá-lo ao Wop agora. Use "Reenviar ao Wop" na lista.` });
+                      return;
+                    }
+                    const r = await solicitarConviteWop(created.id, wop.estruturaId, wop.slug);
+                    setAlertModal(r.ok
+                      ? { title: 'Sucesso', message: `Código ${code} gerado e enviado ao Wop. Ele só vale para o cargo depois que o Wop autorizar.` }
+                      : { title: 'Código gerado', message: `Código ${code} gerado, mas o Wop não recebeu o pedido: ${r.body?.error || 'erro desconhecido'}. Use "Reenviar ao Wop" na lista.` });
+                    const { data: fresh } = await supabase.from('access_codes').select('*');
+                    if (fresh) setAccessCodes(fresh as any);
                   } catch (error) {
                     setAlertModal({ title: 'Erro', message: 'Falha ao gerar código' });
                   }
                 }}
+                onCodesRefreshed={(c) => setAccessCodes(c)}
                 onDeleteCode={async (id) => {
                   try {
                     const { error } = await supabase.from('access_codes').delete().eq('id', id);
@@ -4481,11 +4502,11 @@ export default function App() {
                       </select>
                     </div>
 
-                    {!isAdmin && (
+                    {!isAdmin && !isRegionalCoordinator && (
                       <input type="hidden" name="mission_id" value={modalMissionId || globalMissionId || currentUser?.mission_id || ''} />
                     )}
 
-                    {isAdmin && (
+                    {(isAdmin || isRegionalCoordinator) && (
                       <div className="space-y-2">
                         <label className="text-xs font-black uppercase tracking-widest text-slate-400 ml-1">Missão / Cidade</label>
                         <select 
@@ -4496,7 +4517,7 @@ export default function App() {
                           className="w-full px-6 py-4 bg-slate-50 border-2 border-transparent rounded-2xl text-sm font-bold text-slate-700 outline-none focus:bg-white focus:border-brand-500/20 transition-all appearance-none cursor-pointer"
                         >
                           <option value="">Selecione a missão</option>
-                          {missions.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                          {missions.filter(m => isAdmin || String(m.regional_id) === String(currentUser?.regional_id)).map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
                         </select>
                       </div>
                     )}
@@ -6362,7 +6383,7 @@ function AdminView({
   onAddYear, onEditYear, onDeleteYear,
   onAddRegional, onEditRegional, onDeleteRegional,
   onAddMission, onEditMission, onDeleteMission,
-  onGenerateCode, onDeleteCode,
+  onGenerateCode, onDeleteCode, onCodesRefreshed,
   handleDatabaseError,
   onResetDatabase,
   onCleanupDuplicates,
@@ -6378,8 +6399,9 @@ function AdminView({
   onAddYear: () => void, onEditYear: (year: Year) => void, onDeleteYear: (id: string) => void,
   onAddRegional: () => void, onEditRegional: (regional: Regional) => void, onDeleteRegional: (id: string) => void,
   onAddMission: () => void, onEditMission: (mission: Mission) => void, onDeleteMission: (id: string) => void,
-  onGenerateCode: (role: User['role'], regionalId: string | null, missionId: string | null, sectorId: string | null, maxUses: number) => Promise<void>,
+  onGenerateCode: (role: User['role'], regionalId: string | null, missionId: string | null, sectorId: string | null, maxUses: number, wop?: { estruturaId: string; slug: string } | null) => Promise<void>,
   onDeleteCode: (id: string) => void,
+  onCodesRefreshed: (codes: AccessCode[]) => void,
   handleDatabaseError: (error: unknown, operationType: OperationType, path: string | null) => void,
   onResetDatabase: () => void,
   onCleanupDuplicates: () => void,
@@ -6392,6 +6414,31 @@ function AdminView({
   const [isGeneratingCode, setIsGeneratingCode] = useState(false);
   const [isSubmittingCode, setIsSubmittingCode] = useState(false);
   const [codeRole, setCodeRole] = useState<User['role']>('user');
+  const [codeCargo, setCodeCargo] = useState({ funcaoSlug: '', noId: '' });
+  const [wopBusy, setWopBusy] = useState<string | null>(null);
+  const wopEst = useWopEstrutura(activeTab === 'codes');
+  const adminCanAssign = (role: string) => {
+    if (isAdmin) return true;
+    const order: Record<string, number> = { admin: 4, regional_coordinator: 3, mission_coordinator: 2, sector_coordinator: 1, user: 0 };
+    return (order[role] ?? 99) < (order[currentUser?.role || ''] ?? -1);
+  };
+  const refreshCodeStatus = async () => {
+    const ids = accessCodes.filter(c => c.wop_status === 'pendente').map(c => c.id);
+    if (!ids.length) return;
+    setWopBusy('status');
+    await consultarStatusWop(ids);
+    const { data } = await supabase.from('access_codes').select('*');
+    if (data) onCodesRefreshed(data as any);
+    setWopBusy(null);
+  };
+  const resendToWop = async (c: AccessCode) => {
+    if (!c.wop_no_id) return;
+    setWopBusy(c.id);
+    await solicitarConviteWop(c.id, c.wop_no_id, c.wop_funcao_slug || null);
+    const { data } = await supabase.from('access_codes').select('*');
+    if (data) onCodesRefreshed(data as any);
+    setWopBusy(null);
+  };
   const isRegionalCoordinator = currentUser?.role === 'regional_coordinator';
   const isMissionCoordinator = currentUser?.role === 'mission_coordinator';
   const isSectorCoordinator = currentUser?.role === 'sector_coordinator';
@@ -6600,10 +6647,25 @@ function AdminView({
           <div className="space-y-6">
             <div className="flex items-center justify-between">
               <h3 className="text-xl font-display font-black text-slate-800">Códigos de Convite</h3>
+              <div className="flex flex-wrap items-center gap-2">
+                <button onClick={() => wopEst.sync()} disabled={wopEst.syncing} className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50">
+                  {wopEst.syncing ? 'Sincronizando…' : 'Sincronizar estrutura do Wop'}
+                </button>
+                {accessCodes.some(c => c.wop_status === 'pendente') && (
+                  <button onClick={refreshCodeStatus} disabled={wopBusy === 'status'} className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-50">
+                    Atualizar status
+                  </button>
+                )}
               <button onClick={() => setIsGeneratingCode(true)} className="bg-brand-600 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-lg shadow-brand-100 hover:bg-brand-700 transition-all text-xs">
                 <Plus className="w-4 h-4" /> Gerar Código
               </button>
+              </div>
             </div>
+            {(wopEst.msg || (!wopEst.loading && wopEst.nos.length === 0)) && (
+              <p className="text-xs font-medium text-slate-500 -mt-2">
+                {wopEst.msg || 'A estrutura do Wop ainda não foi carregada no PA. Clique em "Sincronizar estrutura do Wop" para poder escolher cargos.'}
+              </p>
+            )}
 
             <AnimatePresence>
               {isGeneratingCode && (
@@ -6613,16 +6675,33 @@ function AdminView({
                     if (isSubmittingCode) return;
                     setIsSubmittingCode(true);
                     const fData = new FormData(e.currentTarget);
+                    const cargo = wopEst.funcoes.find(f => f.slug === codeCargo.funcaoSlug);
+                    const no = wopEst.nos.find(n => n.id === codeCargo.noId);
+                    if (cargo && !no) {
+                      setIsSubmittingCode(false);
+                      window.alert('Escolha o lugar na estrutura para este cargo.');
+                      return;
+                    }
+                    const noMission = no?.pa_mission_id || null;
+                    const noRegional = no?.pa_regional_id || (noMission ? (missions.find(m => String(m.id) === String(noMission))?.regional_id as any) || null : null);
                     await onGenerateCode(
-                      fData.get('role') as any,
-                      fData.get('regional_id') as any || null,
-                      fData.get('mission_id') as any || null,
+                      (cargo ? cargo.nivel_sugerido : fData.get('role')) as any,
+                      cargo ? noRegional : (fData.get('regional_id') as any || null),
+                      cargo ? noMission : (fData.get('mission_id') as any || null),
                       fData.get('sector_id') as any || null,
-                      Number(fData.get('max_uses')) || 1
+                      Number(fData.get('max_uses')) || 1,
+                      cargo && no ? { estruturaId: no.id, slug: cargo.slug } : null
                     );
+                    setCodeCargo({ funcaoSlug: '', noId: '' });
                     setIsGeneratingCode(false);
                     setIsSubmittingCode(false);
                   }} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <WopCodeFields
+                      nos={wopEst.nos} funcoes={wopEst.funcoes} missions={missions as any} regionals={regionals}
+                      me={currentUser as any} isAdmin={isAdmin || isPrimaryAdmin} canAssignRole={adminCanAssign}
+                      funcaoSlug={codeCargo.funcaoSlug} noId={codeCargo.noId} onChange={setCodeCargo}
+                    />
+                    {!codeCargo.funcaoSlug && (<>
                     <div className="space-y-1">
                       <label className="text-[10px] font-black uppercase text-slate-400">Nível</label>
                       <select name="role" className="w-full px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 outline-none" value={codeRole} onChange={e => setCodeRole(e.target.value as any)}>
@@ -6640,6 +6719,7 @@ function AdminView({
                         {regionals.map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
                       </select>
                     </div>
+                    </>)}
                     <div className="space-y-1">
                       <label className="text-[10px] font-black uppercase text-slate-400">Usos</label>
                       <input name="max_uses" type="number" defaultValue="1" className="w-full px-4 py-2 text-xs font-bold rounded-xl border border-slate-200 outline-none" />
@@ -6659,8 +6739,13 @@ function AdminView({
                   <div className="flex items-center gap-3">
                     <div className="px-3 py-1.5 bg-brand-50 text-brand-700 rounded-lg font-mono font-black text-xs tracking-widest">{code.code}</div>
                     <div className="min-w-0">
-                      <p className="text-[10px] font-black uppercase text-slate-500 truncate">{code.role.replace('_', ' ')}</p>
+                      <p className="text-[10px] font-black uppercase text-slate-500 truncate">{code.wop_funcao_slug ? (wopEst.funcoes.find(f => f.slug === code.wop_funcao_slug)?.nome || code.wop_funcao_slug) : ({ admin: 'Administrador', regional_coordinator: 'Responsável Regional', mission_coordinator: 'Responsável Local', sector_coordinator: 'Coordenador', user: 'Membro' } as Record<string, string>)[code.role]}</p>
+                      {code.wop_no_id && <p className="text-[9px] font-bold text-slate-400 truncate">{wopEst.nos.find(n => n.id === code.wop_no_id)?.nome || ''}</p>}
                       <p className="text-[9px] font-bold text-slate-400">{code.current_uses} / {code.max_uses} usos</p>
+                      {code.wop_funcao_slug && <WopStatusBadge status={code.wop_status} msg={code.wop_msg} />}
+                      {code.wop_no_id && (code.wop_status === 'falhou' || code.wop_status === 'nao_enviado') && (
+                        <button onClick={() => resendToWop(code)} disabled={wopBusy === code.id} className="block mt-1 text-[10px] font-bold text-brand-600 hover:underline disabled:opacity-50">Reenviar ao Wop</button>
+                      )}
                     </div>
                   </div>
                   <button onClick={() => onDeleteCode(code.id)} className="p-2 text-slate-300 hover:text-rose-500 transition-colors"><Trash2 className="w-4 h-4" /></button>
