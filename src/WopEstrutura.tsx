@@ -112,7 +112,11 @@ export function WopCodeFields(props: {
     return canAssignRole(f.nivel_sugerido);
   };
 
-  const nosOk = nos.filter(noVisivel);
+  // Conexão cargo -> nó -> nível: o lugar escolhido deve ser da mesma área do cargo. Se nenhum nó bater, mostra todos (não trava).
+  const cargoEscolhido = funcoes.find(f => f.slug === funcaoSlug);
+  const nosVisiveis = nos.filter(noVisivel);
+  const nosDaArea = cargoEscolhido?.area ? nosVisiveis.filter(n => !n.area || n.area === cargoEscolhido.area) : nosVisiveis;
+  const nosOk = nosDaArea.length ? nosDaArea : nosVisiveis;
   const funcoesOk = funcoes.filter(cargoPermitido);
   const label = (n: WopNo) => {
     const local = n.pa_mission_id ? missions.find(m => String(m.id) === String(n.pa_mission_id))?.name
@@ -141,6 +145,9 @@ export function WopCodeFields(props: {
           <option value="">{funcaoSlug ? 'Escolha o lugar…' : 'Escolha um cargo primeiro'}</option>
           {nosOk.map(n => <option key={n.id} value={n.id}>{label(n)}</option>)}
         </select>
+        {cargoEscolhido && (
+          <p className="text-[10px] font-bold text-slate-400">Nível no PA: {ROLE_LABEL[cargoEscolhido.nivel_sugerido] || cargoEscolhido.nivel_sugerido}. O PA envia o pedido e o Wop aprova.</p>
+        )}
       </div>
     </>
   );

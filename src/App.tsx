@@ -420,7 +420,6 @@ export default function App() {
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [profilePreview, setProfilePreview] = useState<string | null>(null);
   const [modalMissionId, setModalMissionId] = useState<string | null>(null);
-  const wopArvore = useWopEstrutura(currentView === 'new-action' || currentView === 'edit-action');
   const [modalGoalId, setModalGoalId] = useState<string | null>(null);
   const [editingMission, setEditingMission] = useState<Mission | null>(null);
   const [editingRegional, setEditingRegional] = useState<Regional | null>(null);
@@ -981,6 +980,30 @@ export default function App() {
     if (!userEmail || users.length === 0) return null;
     return users.find(u => u.email?.toLowerCase().trim() === userEmail.toLowerCase().trim());
   }, [users, userEmail]);
+  const wopArvore = useWopEstrutura(currentUser?.role === 'sector_coordinator' || currentView === 'new-action' || currentView === 'edit-action' || currentView === 'kanban' || currentView === 'timeline');
+  // Setores que o Coordenador enxerga e gerencia: o dele e os subordinados na árvore do Wop (na missão dele).
+  // Sem espelho sincronizado, vale só o próprio setor. O banco aplica a mesma regra (pa_sector_in_scope).
+  const mySubSectorIds = useMemo(
+    () => currentUser?.role === 'sector_coordinator'
+      ? subordinateSectorIds(currentUser as any, sectors as any, wopArvore.nos, wopArvore.pais)
+      : new Set<string>(),
+    [currentUser, sectors, wopArvore.nos, wopArvore.pais]
+  );
+  // Filtro por setor do Kanban e do Acompanhamento: Coordenador escolhe entre o próprio setor e os subordinados (árvore do Wop);
+  // Administrador, Responsável Regional e Responsável Local escolhem entre todos. Escolher um setor inclui os que estão abaixo dele.
+  const flowSectorOptions = useMemo(() => {
+    if (currentUser?.role === 'sector_coordinator') {
+      return sectors.filter(x => mySubSectorIds.has(String(x.id)));
+    }
+    return sectors;
+  }, [currentUser, sectors, mySubSectorIds]);
+  const flowSectorIds = useMemo(() => {
+    if (!flowFilter.sectorId) return null;
+    const chosen = String(flowFilter.sectorId);
+    const below = subordinateSectorIds({ sector_id: chosen, mission_id: currentUser?.role === 'admin' ? null : (currentUser as any)?.mission_id ?? null }, sectors as any, wopArvore.nos, wopArvore.pais);
+    below.add(chosen);
+    return below;
+  }, [flowFilter.sectorId, currentUser, sectors, wopArvore.nos, wopArvore.pais]);
 
   const [confirmModal, setConfirmModal] = useState<{ title: string; message: string; onConfirm: () => void } | null>(null);
   const [alertModal, setAlertModal] = useState<{ title: string; message: string } | null>(null);
@@ -1097,7 +1120,7 @@ export default function App() {
     }
     // Sector Coordinator can manage their own sector
     const targetMissionId = missionId || currentUser?.mission_id;
-    return isSectorCoordinator && currentUser?.sector_id === sectorId && currentUser?.mission_id === targetMissionId;
+    return isSectorCoordinator && mySubSectorIds.has(String(sectorId)) && currentUser?.mission_id === targetMissionId;
   };
 
   const canManageGoal = (goal: Goal) => {
@@ -1111,7 +1134,7 @@ export default function App() {
     
     // Setor Coordinators can manage actions in their own sector and mission
     if (isSectorCoordinator && 
-        currentUser?.sector_id === action.sector_id && 
+        mySubSectorIds.has(String(action.sector_id)) && 
         currentUser?.mission_id === action.mission_id) {
       return true;
     }
@@ -1544,7 +1567,7 @@ export default function App() {
       const matchYear = !selectedYear || String(g.year_id) === String(selectedYear);
       return matchMission && matchRegional && matchYear;
     });
-  }, [goals, selectedMission, selectedYear, globalMissionId, globalRegionalId, isAdmin, isRegionalCoordinator, isMissionCoordinator, isSectorCoordinator, currentUser, missions]);
+  }, [goals, selectedMission, selectedYear, globalMissionId, globalRegionalId, isAdmin, isRegionalCoordinator, isMissionCoordinator, isSectorCoordinator, currentUser, missions, mySubSectorIds]);
   
   const dashboardData = useMemo(() => {
     let dActions = actions;
@@ -1563,7 +1586,7 @@ export default function App() {
           return m?.regional_id === currentUser?.regional_id;
         }
         if (currentUser?.role === 'mission_coordinator') return a.mission_id === currentUser?.mission_id;
-        if (currentUser?.role === 'sector_coordinator') return a.mission_id === currentUser?.mission_id && a.sector_id === currentUser?.sector_id;
+        if (currentUser?.role === 'sector_coordinator') return a.mission_id === currentUser?.mission_id && mySubSectorIds.has(String(a.sector_id));
         return false;
       };
 
@@ -1617,7 +1640,7 @@ export default function App() {
     }
 
     return { actions: dActions, goals: dGoals, missions: dMissions, regionals: dRegionals };
-  }, [actions, goals, missions, regionals, tasks, isAdmin, currentUser]);
+  }, [actions, goals, missions, regionals, tasks, isAdmin, currentUser, mySubSectorIds]);
 
   const dashboardTasks = useMemo(() => {
     const actionIds = dashboardData.actions.map(a => a.id);
@@ -1650,7 +1673,7 @@ export default function App() {
         }
 
         if (currentUser?.role === 'sector_coordinator') {
-          return a.mission_id === currentUser?.mission_id && a.sector_id === currentUser?.sector_id;
+          return a.mission_id === currentUser?.mission_id && mySubSectorIds.has(String(a.sector_id));
         }
 
         return false;
@@ -1673,7 +1696,7 @@ export default function App() {
         (a.description || '').toLowerCase().includes(actionSearch.toLowerCase());
       return matchMission && matchRegional && matchGoal && matchSector && matchYear && matchSearch;
     });
-  }, [actions, selectedMission, selectedGoal, selectedSector, selectedYear, actionSearch, globalMissionId, globalSectorId, globalRegionalId, isAdmin, isRegionalCoordinator, isMissionCoordinator, isSectorCoordinator, currentUser, missions]);
+  }, [actions, selectedMission, selectedGoal, selectedSector, selectedYear, actionSearch, globalMissionId, globalSectorId, globalRegionalId, isAdmin, isRegionalCoordinator, isMissionCoordinator, isSectorCoordinator, currentUser, missions, mySubSectorIds]);
 
   useEffect(() => {
     if (selectedMission && selectedGoal) {
@@ -3822,10 +3845,10 @@ export default function App() {
 
             {currentView === 'kanban' && (
               <>
-              <FlowFilterBar filter={flowFilter} onChange={setFlowFilter} members={users.map(u => ({ id: u.id, name: u.name }))} meId={currentUser?.id} />
+              <FlowFilterBar filter={flowFilter} onChange={setFlowFilter} members={users.map(u => ({ id: u.id, name: u.name }))} meId={currentUser?.id} sectors={flowSectorOptions} />
               <KanbanView 
-                actions={filterFlowActions(filteredActions, dashboardTasks, flowFilter)} 
-                tasks={filterFlowTasks(dashboardTasks, flowFilter)}
+                actions={filterFlowActions(filteredActions, dashboardTasks, flowFilter, flowSectorIds)} 
+                tasks={filterFlowTasks(dashboardTasks, flowFilter, actions, flowSectorIds)}
                 currentUser={currentUser} 
                 isAdmin={isAdmin} 
                 onActionClick={(id) => { setSelectedActionId(id); setCurrentView('action-details'); }}
@@ -3860,10 +3883,10 @@ export default function App() {
                   <button type="button" onClick={() => setTimelineMemberId(null)} className="shrink-0 px-3 py-1.5 bg-white text-brand-600 rounded-lg text-[10px] font-black uppercase tracking-widest border border-brand-100">Limpar filtro</button>
                 </div>
               )}
-              <FlowFilterBar filter={flowFilter} onChange={setFlowFilter} members={users.map(u => ({ id: u.id, name: u.name }))} meId={currentUser?.id} />
+              <FlowFilterBar filter={flowFilter} onChange={setFlowFilter} members={users.map(u => ({ id: u.id, name: u.name }))} meId={currentUser?.id} sectors={flowSectorOptions} />
               <TimelineView 
-                actions={filterFlowActions(timelineMemberId ? actions.filter(a => a.responsible_id === timelineMemberId || tasks.some(t => t.action_id === a.id && t.responsible_id === timelineMemberId)) : actions, tasks, flowFilter)}
-                tasks={filterFlowTasks(timelineMemberId ? tasks.filter(t => t.responsible_id === timelineMemberId) : tasks, flowFilter)}
+                actions={filterFlowActions(timelineMemberId ? actions.filter(a => a.responsible_id === timelineMemberId || tasks.some(t => t.action_id === a.id && t.responsible_id === timelineMemberId)) : actions, tasks, flowFilter, flowSectorIds)}
+                tasks={filterFlowTasks(timelineMemberId ? tasks.filter(t => t.responsible_id === timelineMemberId) : tasks, flowFilter, actions, flowSectorIds)}
                 viewType={timelineViewType}
                 setViewType={setTimelineViewType}
                 onActionClick={(id) => { 
@@ -3887,6 +3910,7 @@ export default function App() {
                 currentUser={currentUser}
                 statusFilter={timelineStatusFilter}
                 setStatusFilter={setTimelineStatusFilter}
+                mySubSectorIds={mySubSectorIds}
                 onOpenDailyTask={(id) => { setFocusDailyTaskId(id); setCurrentView('daily'); }}
               />
               </>
@@ -4477,7 +4501,7 @@ export default function App() {
                           options={users
                             .filter(u => {
                               if (isAdmin) return isEligibleResponsible(u, modalMissionId || globalMissionId);
-                              if (isSectorCoordinator) return String(u.mission_id) === String(currentUser?.mission_id) && String(u.sector_id) === String(currentUser?.sector_id);
+                              if (isSectorCoordinator) return String(u.mission_id) === String(currentUser?.mission_id) && mySubSectorIds.has(String(u.sector_id));
                               return isEligibleResponsible(u, modalMissionId || globalMissionId);
                             })
                             .map(u => ({ id: String(u.id), name: u.name }))
@@ -4871,7 +4895,7 @@ export default function App() {
                       options={users
                         .filter(u => {
                           if (isAdmin) return isEligibleResponsible(u, modalMissionId);
-                          if (isSectorCoordinator) return String(u.mission_id) === String(currentUser?.mission_id) && String(u.sector_id) === String(currentUser?.sector_id);
+                          if (isSectorCoordinator) return String(u.mission_id) === String(currentUser?.mission_id) && mySubSectorIds.has(String(u.sector_id));
                           return isEligibleResponsible(u, modalMissionId);
                         })
                         .map(u => ({ id: u.id, name: u.name }))
@@ -4971,7 +4995,7 @@ export default function App() {
                     <option value="">Selecione um responsável...</option>
                     {users.filter(u => {
                       if (isAdmin) return isEligibleResponsible(u, modalMissionId);
-                      if (isSectorCoordinator) return u.mission_id === currentUser?.mission_id && u.sector_id === currentUser?.sector_id;
+                      if (isSectorCoordinator) return u.mission_id === currentUser?.mission_id && mySubSectorIds.has(String(u.sector_id));
                       return isEligibleResponsible(u, modalMissionId);
                     }).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
                   </select>
@@ -5131,7 +5155,7 @@ export default function App() {
                     <option value="">Selecione...</option>
                     {users.filter(u => {
                       if (isAdmin) return isEligibleResponsible(u, modalMissionId);
-                      if (isSectorCoordinator) return u.mission_id === currentUser?.mission_id && u.sector_id === currentUser?.sector_id;
+                      if (isSectorCoordinator) return u.mission_id === currentUser?.mission_id && mySubSectorIds.has(String(u.sector_id));
                       return isEligibleResponsible(u, modalMissionId);
                     }).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
                   </select>
@@ -6423,6 +6447,15 @@ function AdminView({
   const [codeRole, setCodeRole] = useState<User['role']>('user');
   const [codeCargo, setCodeCargo] = useState({ funcaoSlug: '', noId: '' });
   const [wopBusy, setWopBusy] = useState<string | null>(null);
+  // Filtro PA/Wop da lista de códigos: o PA envia o pedido, o Wop aprova.
+  const [codeWopFilter, setCodeWopFilter] = useState<'todos' | 'pendente' | 'autorizado' | 'problema' | 'sem_cargo'>('todos');
+  const codeMatchesWopFilter = (c: AccessCode) => {
+    if (codeWopFilter === 'todos') return true;
+    if (codeWopFilter === 'sem_cargo') return !c.wop_funcao_slug;
+    if (!c.wop_funcao_slug) return false;
+    if (codeWopFilter === 'problema') return c.wop_status === 'rejeitado' || c.wop_status === 'falhou' || c.wop_status === 'nao_enviado';
+    return c.wop_status === codeWopFilter;
+  };
   const wopEst = useWopEstrutura(activeTab === 'codes');
   const adminCanAssign = (role: string) => {
     if (isAdmin) return true;
@@ -6740,8 +6773,15 @@ function AdminView({
               )}
             </AnimatePresence>
 
+            <div className="flex flex-wrap items-center gap-2">
+              {([['todos', 'Todos'], ['pendente', 'Aguardando Wop'], ['autorizado', 'Autorizados pelo Wop'], ['problema', 'Rejeitados / não enviados'], ['sem_cargo', 'Só nível (sem cargo)']] as const).map(([k, t]) => (
+                <button key={k} type="button" onClick={() => setCodeWopFilter(k)}
+                  className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-widest border transition-all ${codeWopFilter === k ? 'bg-brand-600 text-white border-brand-600' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'}`}>{t}</button>
+              ))}
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {accessCodes.map(code => (
+              {accessCodes.filter(codeMatchesWopFilter).map(code => (
                 <div key={code.id} className="bg-white p-5 rounded-2xl border border-slate-100 flex items-center justify-between group">
                   <div className="flex items-center gap-3">
                     <div className="px-3 py-1.5 bg-brand-50 text-brand-700 rounded-lg font-mono font-black text-xs tracking-widest">{code.code}</div>
@@ -7896,8 +7936,10 @@ function TimelineView({
   currentUser,
   statusFilter,
   setStatusFilter,
-  onOpenDailyTask
+  onOpenDailyTask,
+  mySubSectorIds
 }: { 
+  mySubSectorIds: Set<string>,
   statusFilter: TimelineStatusFilter,
   setStatusFilter: (f: TimelineStatusFilter) => void,
   onOpenDailyTask: (id: string) => void,
@@ -7942,7 +7984,7 @@ function TimelineView({
         } else if (currentUser?.role === 'mission_coordinator' || currentUser?.role === 'sector_coordinator' || currentUser?.role === 'user') {
           base = base.filter(a => a.mission_id === currentUser?.mission_id);
           if (currentUser?.role === 'sector_coordinator') {
-            base = base.filter(a => a.sector_id === currentUser.sector_id);
+            base = base.filter(a => mySubSectorIds.has(String(a.sector_id)));
           }
         }
       }
@@ -7970,7 +8012,7 @@ function TimelineView({
           if (currentUser?.role === 'sector_coordinator') {
             base = base.filter(t => {
               const act = actionOf(t);
-              return act ? act.sector_id === currentUser.sector_id : t.responsible_id === currentUser.id;
+              return act ? mySubSectorIds.has(String(act.sector_id)) : t.responsible_id === currentUser.id;
             });
           }
         }
