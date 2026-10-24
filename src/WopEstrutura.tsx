@@ -101,6 +101,7 @@ export interface CodeSelection {
 export const EMPTY_CODE_SELECTION: CodeSelection = { guided: true, ready: false, funcaoSlug: '', noId: '' };
 
 const SEC = '__secretaria';
+const ECO = '__economo_local';
 const AREAS_GUIADO: Array<{ k: string; t: string }> = [
   { k: 'missionaria', t: 'Missionária / Comunitária / Estratégica' },
   { k: 'apostolica', t: 'Apostólica' },
@@ -209,8 +210,13 @@ export function WopCodeFields(props: {
   const areaNode = area === 'missionaria' ? nos.find(n => noDoEscopo(n) && n.area === 'missionaria' && norm(n.tipo) === 'area') : undefined;
   const secDisponivel = !!secCargo && !!areaNode;
   const secSel = secDisponivel && noId === SEC;
-  const noEf = secSel ? SEC : (ministerios.some(x => x.n.id === noId) ? noId : '');
-  const no = secSel ? areaNode : ministerios.find(x => x.n.id === noEf)?.n;
+  // Ecônomo Local: cargo que lidera a área Financeira da missão. Fica ligado ao nó da própria área.
+  const ecoCargo = funcoes.find(f => f.slug === 'economo-local');
+  const areaNodeFin = area === 'financeira' && abrEf === 'local' ? nos.find(n => noDoEscopo(n) && n.area === 'financeira' && norm(n.tipo) === 'area') : undefined;
+  const ecoDisponivel = !!ecoCargo && !!areaNodeFin;
+  const ecoSel = ecoDisponivel && noId === ECO;
+  const noEf = secSel ? SEC : ecoSel ? ECO : (ministerios.some(x => x.n.id === noId) ? noId : '');
+  const no = secSel ? areaNode : ecoSel ? areaNodeFin : ministerios.find(x => x.n.id === noEf)?.n;
 
   // 6) Nível: tenta achar o cargo equivalente no catálogo do Wop; sem ele, vai só nível + lugar.
   const semCoord = (nome: string) => norm(nome).replace(/^coord\.?\s*/, '').replace(/^coordenador(a)?\s+(de\s+)?/, '');
@@ -237,6 +243,9 @@ export function WopCodeFields(props: {
     k: 'coordenador', t: secCargo.nome, cargo: secCargo,
     role: (abrEf === 'regional' ? 'regional_coordinator' : secCargo.nivel_sugerido) as PaRole,
     ok: isAdmin || me?.role === (abrEf === 'regional' ? 'regional_coordinator' : 'mission_coordinator')
+  }] : ecoSel && ecoCargo ? [{
+    k: 'coordenador', t: ecoCargo.nome, cargo: ecoCargo,
+    role: ecoCargo.nivel_sugerido as PaRole, ok: canAssignRole(ecoCargo.nivel_sugerido)
   }] : NIVEIS_GUIADO.map(n => {
     const cargo = acharCargo(n.k);
     const role = (cargo?.nivel_sugerido || n.role) as PaRole;
@@ -247,7 +256,7 @@ export function WopCodeFields(props: {
       : canAssignRole(role);
     return { ...n, t: n.k === 'coordenador' && cargo && ROTULO_COORD[cargo.slug] ? ROTULO_COORD[cargo.slug] : n.t, cargo, role, ok };
   }).filter(n => abrEf !== 'regional' || n.k === 'coordenador');
-  const nivelEf = niveis.find(n => n.k === (abrEf === 'regional' || secSel ? 'coordenador' : nivel) && n.ok);
+  const nivelEf = niveis.find(n => n.k === (abrEf === 'regional' || secSel || ecoSel ? 'coordenador' : nivel) && n.ok);
   const mission = missions.find(m => String(m.id) === missaoEf);
   const regionalDoCodigo = abrEf === 'local' ? String(mission?.regional_id || regionalEf || '') : regionalEf;
   const pronto = !!(nivelEf && no && (abrEf === 'local' ? missaoEf : regionalEf));
@@ -308,26 +317,29 @@ export function WopCodeFields(props: {
         <select className={cls} value={noEf} disabled={!area || !(abrEf === 'local' ? missaoEf : regionalEf)} onChange={e => setNoId(e.target.value)}>
           <option value="">{!area ? 'Escolha a área primeiro' : !(abrEf === 'local' ? missaoEf : regionalEf) ? (abrEf === 'local' ? 'Escolha a missão primeiro' : 'Escolha a regional primeiro') : ministerios.length ? 'Escolha o ministério…' : 'Nenhum ministério encontrado'}</option>
           {secDisponivel && <option value={SEC}>{secCargo?.nome}</option>}
+          {ecoDisponivel && <option value={ECO}>{ecoCargo?.nome}</option>}
           {ministerios.map(({ n, depth }) => <option key={n.id} value={n.id}>{'\u00A0\u00A0'.repeat(depth)}{depth ? '› ' : ''}{abrEf === 'regional' ? (funcoes.find(f => f.slug === CARGO_REGIONAL[n.area || ''])?.nome || n.nome) : n.nome}</option>)}
         </select>
-        {area && !!(abrEf === 'local' ? missaoEf : regionalEf) && !ministerios.length && !secDisponivel && (
+        {area && !!(abrEf === 'local' ? missaoEf : regionalEf) && !ministerios.length && !secDisponivel && !ecoDisponivel && (
           <p className="text-[10px] font-bold text-amber-500">Sem nós nesta área. Sincronize a estrutura do Wop.</p>
         )}
       </div>
       <div className="space-y-1">
         <label className={lbl}>Nível (Coordenador / Núcleo / Membro)</label>
-        <select className={cls} value={nivelEf?.k || ''} disabled={!no || abrEf === 'regional' || secSel} onChange={e => setNivel(e.target.value as any)}>
+        <select className={cls} value={nivelEf?.k || ''} disabled={!no || abrEf === 'regional' || secSel || ecoSel} onChange={e => setNivel(e.target.value as any)}>
           <option value="">{no ? 'Escolha o nível…' : 'Escolha o ministério primeiro'}</option>
           {niveis.map(n => <option key={n.k} value={n.k} disabled={!n.ok}>{n.t}</option>)}
         </select>
         {secSel && no && <p className="text-[10px] font-bold text-slate-400">Automático: mesmo nível do Gestor Estratégico.</p>}
+        {ecoSel && no && !nivelEf && <p className="text-[10px] font-bold text-amber-500">Você não pode convidar para este cargo.</p>}
+        {ecoSel && no && nivelEf && <p className="text-[10px] font-bold text-slate-400">Automático: cargo que lidera a área Financeira da missão.</p>}
         {abrEf === 'regional' && !secSel && no && <p className="text-[10px] font-bold text-slate-400">Automático: Coordenador (cargo do Conselho Regional).</p>}
         {abrEf === 'regional' && no && !nivelEf && <p className="text-[10px] font-bold text-amber-500">Você não pode convidar para este cargo.</p>}
       </div>
       <div className="sm:col-span-2 lg:col-span-4 space-y-1">
         {pronto && nivelEf && no && (
           <p className="text-[11px] font-bold text-slate-500">
-            Código de {abrEf === 'regional' || secSel ? (nivelEf.cargo?.nome || no.nome) : `${nivelEf.t} em ${no.nome}`} · {abrEf === 'local' ? (mission?.name || 'missão') : (regionals.find(r => String(r.id) === regionalEf)?.name || 'regional')}.
+            Código de {abrEf === 'regional' || secSel || ecoSel ? (nivelEf.cargo?.nome || no.nome) : `${nivelEf.t} em ${no.nome}`} · {abrEf === 'local' ? (mission?.name || 'missão') : (regionals.find(r => String(r.id) === regionalEf)?.name || 'regional')}.
             {' '}Nível no PA: {ROLE_LABEL[nivelEf.role] || nivelEf.role}.
             {!nivelEf.cargo && ' Não há cargo equivalente no catálogo do Wop; o pedido segue só com o lugar e o nível.'}
           </p>
