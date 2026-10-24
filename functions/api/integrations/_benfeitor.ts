@@ -18,9 +18,13 @@ export function benfeitorConfigured(env: BenfeitorEnv): boolean {
   );
 }
 
-// O Benfeitor chama a missão de "Guarulhos"; o PA pode chamar de "Missão Guarulhos".
+// O Benfeitor chama a missão de "Guarulhos"; o PA pode chamar de "Missão Guarulhos" ou "Guarulhos-SP".
+// Ignora o prefixo "Missão" e a sigla do estado no fim (só siglas válidas de UF, para não cortar nomes comuns).
+const UFS = new Set(["ac","al","ap","am","ba","ce","df","es","go","ma","mt","ms","mg","pa","pb","pr","pe","pi","rj","rn","rs","ro","rr","sc","sp","se","to"]);
 export function missionKey(name: unknown): string {
-  return normalizeName(name).replace(/^missao\s+/, "");
+  const words = normalizeName(name).replace(/^missao\s+/, "").split(" ").filter(Boolean);
+  if (words.length > 1 && UFS.has(words[words.length - 1])) words.pop();
+  return words.join(" ");
 }
 
 // Ano e mês de hoje no fuso de São Paulo.
