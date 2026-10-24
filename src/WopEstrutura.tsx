@@ -119,6 +119,9 @@ const NIVEIS_GUIADO: Array<{ k: 'coordenador' | 'nucleo' | 'membro'; t: string; 
   { k: 'nucleo', t: 'Núcleo', role: 'user' },
   { k: 'membro', t: 'Membro', role: 'user' }
 ];
+// Nós cujo coordenador tem cargo próprio no catálogo, com nome diferente do nó.
+const CARGO_COORD_DO_NO: Record<string, string> = { 'nucleo apostolico': 'cap-coordenador-apostolico' };
+const ROTULO_COORD: Record<string, string> = { 'cap-coordenador-apostolico': 'Coordenador Apostólico' };
 const norm = (s: string) => (s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 // Nós que são só "casca" da estrutura (a missão, a regional, o conselho, a área): não são ministérios.
 const ESTRUTURAL = /^(area|missao|regional|conselho|conselho_local|conselho_regional|raiz|root)$/;
@@ -212,6 +215,8 @@ export function WopCodeFields(props: {
     // Coordenador: o cargo "Coord. X" cujo X é o nome do ministério (ex.: Coord. Liturgia ↔ Liturgia);
     // também vale quando o cargo se chama igual ao nó (Secretaria Vocacional). Respeita a área do cargo.
     const nome = norm(no.nome);
+    const esp = CARGO_COORD_DO_NO[nome];
+    if (esp) return funcoes.find(f => f.slug === esp);
     return funcoes.find(f => {
       if (f.area && f.area !== AREA_CARGO[area]) return false;
       const c = semCoord(f.nome);
@@ -232,7 +237,7 @@ export function WopCodeFields(props: {
     const ok = abrEf === 'regional'
       ? n.k === 'coordenador' && !!cargo && (isAdmin || (me?.role === 'regional_coordinator' && cargo.slug !== 'responsavel-regional'))
       : canAssignRole(role);
-    return { ...n, cargo, role, ok };
+    return { ...n, t: n.k === 'coordenador' && cargo && ROTULO_COORD[cargo.slug] ? ROTULO_COORD[cargo.slug] : n.t, cargo, role, ok };
   }).filter(n => abrEf !== 'regional' || n.k === 'coordenador');
   const nivelEf = niveis.find(n => n.k === (abrEf === 'regional' || secSel ? 'coordenador' : nivel) && n.ok);
   const mission = missions.find(m => String(m.id) === missaoEf);
