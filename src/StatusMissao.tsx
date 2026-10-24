@@ -222,7 +222,7 @@ export function StatusMissaoPanel({ missao, onClose }: { missao: MissaoRow; onCl
       <div className="min-w-0">
         <p className="font-bold text-slate-800 text-sm truncate">{p.name}</p>
         <p className="text-[11px] font-bold text-slate-400">
-          {[p.sex === 'M' ? 'Rapaz' : p.sex === 'F' ? 'Moça' : null, CIVIL.find(c => c.k === p.civil_status)?.t, p.formative_level, p.situation, p.community === 'vida' ? nomeCasa(p.house_id) : null].filter(Boolean).join(' · ') || 'Sem detalhes'}
+          {[p.sex === 'M' ? 'Homem' : p.sex === 'F' ? 'Mulher' : null, CIVIL.find(c => c.k === p.civil_status)?.t, p.formative_level, p.situation, p.community === 'vida' ? nomeCasa(p.house_id) : null].filter(Boolean).join(' · ') || 'Sem detalhes'}
         </p>
         <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mt-1">
           Humano {p.human_score ?? '—'}/10 · Vocacional {p.vocational_score ?? '—'}/10
@@ -239,7 +239,7 @@ export function StatusMissaoPanel({ missao, onClose }: { missao: MissaoRow; onCl
   const blocoNumeros = (c: ReturnType<typeof contar>, extra?: React.ReactNode) => (
     <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
       <Stat t="Pessoas" v={c.total} />
-      <Stat t="Rapazes / Moças" v={`${c.rapazes} / ${c.mocas}`} />
+      <Stat t="Homens / Mulheres" v={`${c.rapazes} / ${c.mocas}`} />
       <Stat t="Casados" v={c.casados} sub={`${c.casais} casal(is)`} />
       <Stat t="Solteiros" v={c.solteiros} />
       <Stat t="Celibatários" v={c.celibatarios} />
@@ -340,7 +340,7 @@ export function StatusMissaoPanel({ missao, onClose }: { missao: MissaoRow; onCl
                   <p className="font-bold text-slate-800 text-sm flex items-center gap-2"><Home className="w-4 h-4 text-slate-400" />{c.name}</p>
                   {c.address && <p className="text-[11px] font-bold text-slate-400">{c.address}</p>}
                   <p className="text-[11px] font-bold text-slate-500 mt-1">
-                    {gente.length} pessoa(s) · {gente.filter(p => p.sex === 'M').length} rapaz(es) · {gente.filter(p => p.sex === 'F').length} moça(s)
+                    {gente.length} pessoa(s) · {gente.filter(p => p.sex === 'M').length} homem(ns) · {gente.filter(p => p.sex === 'F').length} mulher(es)
                   </p>
                   {gente.length > 0 && <p className="text-[11px] text-slate-400">{gente.map(p => p.name).join(', ')}</p>}
                   <p className="text-[10px] font-black uppercase tracking-widest text-slate-500 mt-1">Nota da residência: {c.score ?? '—'}/10</p>
@@ -448,8 +448,8 @@ function PessoaModal({ missionId, comunidade, editing, casas, pessoas, casais, o
       <form id="pa-pessoa" onSubmit={salvar} className="space-y-4">
         <div className="space-y-1"><label className={lbl}>Nome</label><input value={name} onChange={e => setName(e.target.value)} required className={cls} /></div>
         <div className="grid grid-cols-2 gap-3">
-          <div className="space-y-1"><label className={lbl}>Rapaz / Moça</label>
-            <select value={sex} onChange={e => setSex(e.target.value as any)} className={cls}><option value="">—</option><option value="M">Rapaz</option><option value="F">Moça</option></select></div>
+          <div className="space-y-1"><label className={lbl}>Sexo</label>
+            <select value={sex} onChange={e => setSex(e.target.value as any)} className={cls}><option value="">—</option><option value="M">Homem</option><option value="F">Mulher</option></select></div>
           <div className="space-y-1"><label className={lbl}>Estado</label>
             <select value={civil} onChange={e => setCivil(e.target.value as any)} className={cls}><option value="">—</option>{CIVIL.map(c => <option key={c.k} value={c.k}>{c.t}</option>)}</select></div>
         </div>
